@@ -200,6 +200,25 @@ function Wait-ForSetupProcess($Process, [string]$StatusText) {
     return $Process.ExitCode
 }
 
+function Test-OllamaModelInstalled([string]$Name) {
+    $tags = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 5
+    foreach ($entry in $tags.models) {
+        $installedName = [string]$entry.name
+        if ($installedName -ieq $Name -or $installedName -ieq "$Name`:latest") {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Test-OllamaChatProfile([string]$Name, [string]$BaseModel) {
+    try {
+        $body = ConvertTo-Json -Compress @{ name = $Name }
+        $profile = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:11434/api/show' -ContentType 'application/json' -Body $body -TimeoutSec 10
+        return ([string]$profile.details.parent_model -ieq $BaseModel)
+    } catch { return $false }
+}
+
 function Install-SelectedModel([object]$model) {
     Write-SetupLog "Starting setup. RAM=$script:PhysicalRamGb GB; model=$($model.Tag)."
     $exe = Find-Ollama
@@ -266,38 +285,44 @@ function Install-SelectedModel([object]$model) {
     }
     if (-not $ready) { throw 'Служба Ollama не запустилась. Проверьте, не занят ли порт 11434.' }
 
-    Write-SetupLog "Ollama API is ready. Pulling $($model.Tag)."
-    Update-InstallProgress 32 "Скачиваю модель $($model.Tag)…"
-    $http = New-Object System.Net.Http.HttpClient
-    $body = ConvertTo-Json -Compress @{ name = $model.Tag; stream = $true }
-    $content = New-Object System.Net.Http.StringContent($body, [System.Text.Encoding]::UTF8, 'application/json')
-    $pullRequest = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, 'http://127.0.0.1:11434/api/pull')
-    $pullRequest.Content = $content
-    try {
-        $response = $http.SendAsync($pullRequest, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
-        $null = $response.EnsureSuccessStatusCode()
-        $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
-        $reader = New-Object System.IO.StreamReader($stream)
+    if (Test-OllamaModelInstalled $model.Tag) {
+        Write-SetupLog "Model already installed: $($model.Tag). Skipping download."
+        Update-InstallProgress 98 "Модель $($model.Tag) уже установлена. Повторно не скачиваю."
+    } else {
+        Write-SetupLog "Ollama API is ready. Pulling $($model.Tag)."
+        Update-InstallProgress 32 "Скачиваю модель $($model.Tag)…"
+        $http = New-Object System.Net.Http.HttpClient
+        $body = ConvertTo-Json -Compress @{ name = $model.Tag; stream = $true }
+        $content = New-Object System.Net.Http.StringContent($body, [System.Text.Encoding]::UTF8, 'application/json')
+        $pullRequest = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, 'http://127.0.0.1:11434/api/pull')
+        $pullRequest.Content = $content
         try {
-            while (-not $reader.EndOfStream) {
-                [System.Windows.Forms.Application]::DoEvents()
-                $line = $reader.ReadLine()
-                if (-not $line) { continue }
-                $item = $line | ConvertFrom-Json
-                $pct = 32
-                $detail = $item.status
-                if ($item.total -and $item.completed) {
-                    $pct = 32 + [int][math]::Floor(66 * ([double]$item.completed / [double]$item.total))
-                    $doneGb = [math]::Round(([double]$item.completed / 1GB), 2)
-                    $totalGb = [math]::Round(([double]$item.total / 1GB), 2)
-                    $detail = "Скачиваю модель $($model.Tag)… $doneGb / $totalGb ГБ"
+            $response = $http.SendAsync($pullRequest, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+            $null = $response.EnsureSuccessStatusCode()
+            $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+            $reader = New-Object System.IO.StreamReader($stream)
+            try {
+                while (-not $reader.EndOfStream) {
+                    [System.Windows.Forms.Application]::DoEvents()
+                    $line = $reader.ReadLine()
+                    if (-not $line) { continue }
+                    $item = $line | ConvertFrom-Json
+                    $pct = 32
+                    $detail = $item.status
+                    if ($item.total -and $item.completed) {
+                        $pct = 32 + [int][math]::Floor(66 * ([double]$item.completed / [double]$item.total))
+                        $doneGb = [math]::Round(([double]$item.completed / 1GB), 2)
+                        $totalGb = [math]::Round(([double]$item.total / 1GB), 2)
+                        $detail = "Скачиваю модель $($model.Tag)… $doneGb / $totalGb ГБ"
+                    }
+                    Update-InstallProgress ([math]::Min(98, $pct)) $detail
+                    if ($item.error) { throw $item.error }
                 }
-                Update-InstallProgress ([math]::Min(98, $pct)) $detail
-                if ($item.error) { throw $item.error }
-            }
-        } finally { $reader.Dispose() }
-    } finally { $pullRequest.Dispose(); $http.Dispose() }
-    Write-SetupLog "Model pull completed: $($model.Tag). Creating chat profile $script:ChatModel."
+            } finally { $reader.Dispose() }
+        } finally { $pullRequest.Dispose(); $http.Dispose() }
+        Write-SetupLog "Model pull completed: $($model.Tag)."
+    }
+    Write-SetupLog "Creating chat profile $script:ChatModel from $($model.Tag)."
     Update-InstallProgress 99 'Настраиваю мультиязычный чат…'
     $modelfile = Join-Path $env:TEMP 'DimoboxAssistant.Modelfile'
     $modelDefinition = @"
@@ -308,7 +333,10 @@ SYSTEM """You are a helpful multilingual assistant. Understand the user's messag
     try {
         $create = Start-Process -FilePath $exe -ArgumentList @('create', $script:ChatModel, '-f', "`"$modelfile`"") -PassThru -NoNewWindow
         $createExitCode = Wait-ForSetupProcess $create 'Настраиваю мультиязычный чат…'
-        if ($createExitCode -ne 0) { throw "Не удалось настроить чат (код $createExitCode)." }
+        if (-not (Test-OllamaChatProfile $script:ChatModel $model.Tag)) {
+            throw "Не удалось подтвердить профиль чата на модели $($model.Tag) (код процесса: $createExitCode). Проверьте свободное место и журнал установки."
+        }
+        Write-SetupLog "Ollama create process exit code: $createExitCode; profile and base model verified through the local API."
     } finally { Remove-Item -LiteralPath $modelfile -Force -ErrorAction SilentlyContinue }
     Write-SetupLog "Chat profile created: $script:ChatModel."
     return [pscustomobject]@{ Tag=$model.Tag; ChatModel=$script:ChatModel }
