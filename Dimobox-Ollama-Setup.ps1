@@ -277,7 +277,7 @@ $worker.Add_RunWorkerCompleted({
     $installButton.Enabled = $true
     if ($e.Error) {
         Set-Status 'Не удалось завершить установку.'
-        [System.Windows.Forms.MessageBox]::Show($e.Error.Exception.Message, 'Ошибка установки', 'OK', 'Error') | Out-Null
+        [System.Windows.Forms.MessageBox]::Show($e.Error.Exception.Message, 'Ошибка установки', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
         return
     }
     $progress.Value = 100
@@ -301,10 +301,10 @@ $worker.Add_RunWorkerCompleted({
         }
         if (Test-Path -LiteralPath $path) {
             Start-Process explorer.exe -ArgumentList "/select,`"$path`""
-            [System.Windows.Forms.MessageBox]::Show('Ярлык выделен в Проводнике. Щёлкните по нему правой кнопкой и выберите «Закрепить на панели задач» (если этот пункт доступен в вашей версии Windows).', 'Закрепление ярлыка', 'OK', 'Information') | Out-Null
+            [System.Windows.Forms.MessageBox]::Show('Ярлык выделен в Проводнике. Щёлкните по нему правой кнопкой и выберите «Закрепить на панели задач» (если этот пункт доступен в вашей версии Windows).', 'Закрепление ярлыка', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
         }
     }
-    $answer = [System.Windows.Forms.MessageBox]::Show("Установка завершена. Открыть мультиязычный чат? В консоли можно сразу написать сообщение и продолжать диалог.", 'Dimobox Ollama Setup', 'YesNo', 'Information')
+    $answer = [System.Windows.Forms.MessageBox]::Show("Установка завершена. Открыть мультиязычный чат? В консоли можно сразу написать сообщение и продолжать диалог.", 'Dimobox Ollama Setup', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Information)
     if ($answer -eq [System.Windows.Forms.DialogResult]::Yes) { Start-Process -FilePath $script:OllamaExe -ArgumentList "run $($e.Result.ChatModel)" }
 })
 
