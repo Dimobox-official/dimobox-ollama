@@ -144,25 +144,26 @@ function Import-PdfLib {
  foreach($name in $required){$path=Join-Path $PSScriptRoot $name;if(-not (Test-Path -LiteralPath $path)){throw "Не найдена библиотека чтения PDF: $name"};$null=[System.Reflection.Assembly]::LoadFrom($path)}
  $script:PdfLibLoaded=$true
 }
-function Read-PdfText([string]$Path){
+function Read-PdfText([string]$Path,[int]$MaxChars=250000){
  Import-PdfLib
  $document=[UglyToad.PdfPig.PdfDocument]::Open($Path)
- try{$builder=New-Object System.Text.StringBuilder;$count=0;foreach($page in $document.GetPages()){if($count -ge 60 -or $builder.Length -ge 100000){break};[void]$builder.AppendLine($page.Text);$count++};$text=$builder.ToString().Trim();if(-not $text){return "[В PDF не найден текстовый слой. Похоже, это скан; добавь страницы как изображения и выбери модель со зрением для распознавания.]"};if($text.Length -gt 100000){$text=$text.Substring(0,100000)+"`n[Текст PDF ограничен 100 000 символами.]"};return $text}finally{$document.Dispose()}
+ try{$builder=New-Object System.Text.StringBuilder;$count=0;foreach($page in $document.GetPages()){if($count -ge 250 -or $builder.Length -ge $MaxChars){break};$remaining=$MaxChars-$builder.Length;$pageText=[string]$page.Text;if($pageText.Length -gt $remaining){$pageText=$pageText.Substring(0,$remaining)};[void]$builder.AppendLine($pageText);$count++};$text=$builder.ToString().Trim();if(-not $text){return "[В PDF не найден текстовый слой. Похоже, это скан; добавь страницы как изображения и выбери модель со зрением для распознавания.]"};if($document.NumberOfPages -gt $count -or $text.Length -ge $MaxChars){$text+="`n[Извлечено до $MaxChars символов и $count страниц.]"};return $text}finally{$document.Dispose()}
 }
 function Read-ZipXml([System.IO.Compression.ZipArchive]$Zip,[string]$EntryName){
  $entry=$Zip.GetEntry($EntryName);if(-not $entry){return $null};if($entry.Length -gt 10MB){throw "Часть Office-документа слишком велика для безопасного чтения: $EntryName"}
  $stream=$entry.Open();$settings=New-Object System.Xml.XmlReaderSettings;$settings.DtdProcessing=[System.Xml.DtdProcessing]::Prohibit;$settings.XmlResolver=$null
  try{$reader=[System.Xml.XmlReader]::Create($stream,$settings);try{$doc=New-Object System.Xml.XmlDocument;$doc.XmlResolver=$null;$doc.Load($reader);return $doc}finally{$reader.Dispose()}}finally{$stream.Dispose()}
 }
-function Read-OfficeText([string]$Path){
+function Read-OfficeText([string]$Path,[int]$MaxChars=250000){
  Add-Type -AssemblyName System.IO.Compression.FileSystem
  $zip=[System.IO.Compression.ZipFile]::OpenRead($Path)
  try{
+  if($zip.Entries.Count -gt 5000 -or (($zip.Entries|Measure-Object -Property Length -Sum).Sum -gt 100MB)){throw 'Office-файл превышает лимит распакованного содержимого.'}
   $extension=[System.IO.Path]::GetExtension($Path).ToLowerInvariant();$builder=New-Object System.Text.StringBuilder
   if($extension -eq '.docx'){$doc=Read-ZipXml $zip 'word/document.xml';if($doc){foreach($p in $doc.SelectNodes("//*[local-name()='p']")){$parts=@($p.SelectNodes(".//*[local-name()='t']")|ForEach-Object {$_.InnerText});if($parts.Count){[void]$builder.AppendLine(($parts -join ''))}}}}
   elseif($extension -eq '.pptx'){$slides=@($zip.Entries|Where-Object {$_.FullName -match '^ppt/slides/slide\d+\.xml$'}|Sort-Object {[int]([regex]::Match($_.FullName,'slide(\d+)').Groups[1].Value)});foreach($slide in $slides){$doc=Read-ZipXml $zip $slide.FullName;if($doc){$nodes=@($doc.SelectNodes("//*[local-name()='t']")|ForEach-Object {$_.InnerText});[void]$builder.AppendLine(($nodes -join ' '))}}}
   elseif($extension -eq '.xlsx'){$shared=@();$strings=Read-ZipXml $zip 'xl/sharedStrings.xml';if($strings){$shared=@($strings.SelectNodes("//*[local-name()='si']")|ForEach-Object {$_.InnerText})};$sheets=@($zip.Entries|Where-Object {$_.FullName -match '^xl/worksheets/sheet\d+\.xml$'}|Sort-Object {[int]([regex]::Match($_.FullName,'sheet(\d+)').Groups[1].Value)});foreach($sheet in $sheets){$doc=Read-ZipXml $zip $sheet.FullName;if($doc){foreach($row in $doc.SelectNodes("//*[local-name()='row']")){$cells=New-Object System.Collections.Generic.List[string];foreach($cell in $row.SelectNodes("./*[local-name()='c']")){$v=$cell.SelectSingleNode("./*[local-name()='v']");$value=if($cell.GetAttribute('t') -eq 's' -and $v -and [int]$v.InnerText -lt $shared.Count){$shared[[int]$v.InnerText]}elseif($v){$v.InnerText}else{''};$cells.Add([string]$value)};if($cells.Count){[void]$builder.AppendLine(($cells -join "`t"))}}}}}
-  $text=$builder.ToString().Trim();if(-not $text){return "[В $([IO.Path]::GetExtension($Path)) не удалось извлечь текст.]"};if($text.Length -gt 100000){$text=$text.Substring(0,100000)+"`n[Текст документа ограничен 100 000 символами.]"};return $text
+  $text=$builder.ToString().Trim();if(-not $text){return "[В $([IO.Path]::GetExtension($Path)) не удалось извлечь текст.]"};if($text.Length -gt $MaxChars){$text=$text.Substring(0,$MaxChars)+"`n[Текст документа ограничен $MaxChars символами.]"};return $text
  }finally{$zip.Dispose()}
 }
 
@@ -236,19 +237,19 @@ function Update-AttachedLabel {
  if($script:Current){$script:Current.Attachments=@($script:Attached.ToArray());Save-CurrentSession}
 }
 function Add-Files([string[]]$Paths){
- foreach($p in $Paths){if((Test-Path -LiteralPath $p -PathType Leaf) -and -not $script:Attached.Contains($p)){[void]$script:Attached.Add($p)}}
+ foreach($p in $Paths){if((Test-Path -LiteralPath $p -PathType Leaf) -and -not $script:Attached.Contains($p)){if($script:Attached.Count -ge 20){$status.Text='За раз можно прикрепить до 20 файлов.';break};[void]$script:Attached.Add($p)}}
  Update-AttachedLabel
 }
-function Read-FileExcerpt([string]$Path){
+function Read-FileExcerpt([string]$Path,[int]$MaxChars=250000){
  $info=Get-Item -LiteralPath $Path
- if($info.Length -gt 100MB){return "[Файл больше 100 МБ и пропущен: $($info.Name)]"}
+ if($info.Length -gt 500MB){return "[Файл больше 500 МБ и пропущен: $($info.Name)]"}
  $extension=$info.Extension.ToLowerInvariant()
  if($extension -in @('.png','.jpg','.jpeg','.webp')){return "[Изображение прилагается к запросу для модели со зрением: $($info.Name)]"}
- if($extension -eq '.pdf'){try{$text=Read-PdfText $Path;return "--- PDF $($info.Name) ---`n$text"}catch{return "[Не удалось прочитать PDF $($info.Name): $($_.Exception.Message)]"}}
- if($extension -in @('.docx','.pptx','.xlsx')){try{$text=Read-OfficeText $Path;return "--- Office $($info.Name) ---`n$text"}catch{return "[Не удалось прочитать Office-файл $($info.Name): $($_.Exception.Message)]"}}
+ if($extension -eq '.pdf'){if($info.Length -gt 200MB){return "[PDF больше 200 МБ; сжатый документ пропущен: $($info.Name)]"};try{$text=Read-PdfText $Path $MaxChars;return "--- PDF $($info.Name) ---`n$text"}catch{return "[Не удалось прочитать PDF $($info.Name): $($_.Exception.Message)]"}}
+ if($extension -in @('.docx','.pptx','.xlsx')){if($info.Length -gt 50MB){return "[Office-файл больше 50 МБ и пропущен: $($info.Name)]"};try{$text=Read-OfficeText $Path $MaxChars;return "--- Office $($info.Name) ---`n$text"}catch{return "[Не удалось прочитать Office-файл $($info.Name): $($_.Exception.Message)]"}}
  $allowed=@('.txt','.md','.csv','.json','.xml','.html','.htm','.log','.ps1','.py','.js','.ts','.tsx','.jsx','.cs','.java','.kt','.go','.rs','.cpp','.h','.c','.css','.yaml','.yml','.ini','.config','.sql','.toml','.sh','.bat','.psm1','.rtf')
  if($allowed -notcontains $extension){return "[Файл прикреплён: $($info.Name), $([math]::Round($info.Length/1MB,2)) МБ. Этот формат пока не преобразуется в текст.]"}
- $reader=New-Object System.IO.StreamReader($Path,$true);try{$chars=New-Object char[] 100000;$n=$reader.Read($chars,0,$chars.Length);$text=[System.String]::new($chars,0,$n);if(-not $reader.EndOfStream){$text+="`n[Файл обрезан для контекста модели]"};return "--- $($info.Name) ---`n$text"}finally{$reader.Dispose()}
+ $reader=New-Object System.IO.StreamReader($Path,$true);try{$chars=New-Object char[] $MaxChars;$n=$reader.Read($chars,0,$chars.Length);$text=[System.String]::new($chars,0,$n);if(-not $reader.EndOfStream){$text+="`n[Показан фрагмент файла; лимит $MaxChars символов]"};return "--- $($info.Name) ---`n$text"}finally{$reader.Dispose()}
 }
 function Get-ProjectContext([string]$Root,[string]$Question){
  $settings=$null;try{$settings=Get-Content -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json}catch{}
@@ -256,14 +257,14 @@ function Get-ProjectContext([string]$Root,[string]$Question){
  if($settings.AllowFolder){$allowedRoot=[string]$settings.AllowedFolder;if(-not $allowedRoot -or -not (Test-Path -LiteralPath $allowedRoot -PathType Container)){return '[Чтение проекта выключено: выбрана разрешённая папка, но она недоступна.]'};$allowedFull=[System.IO.Path]::GetFullPath($allowedRoot).TrimEnd('\');if($rootFull -ine $allowedFull -and -not $rootFull.StartsWith($allowedFull+'\',[StringComparison]::OrdinalIgnoreCase)){return "[Чтение остановлено: папка проекта находится вне разрешённой папки $allowedFull.]"};$canRead=$true}
  if(-not $canRead){return "[Проект выбран: $Root. Чтение кода выключено в менеджере; включите разрешение на вкладке «Разрешения».]"}
  $extensions=@('.txt','.md','.csv','.json','.xml','.html','.htm','.log','.ps1','.py','.js','.ts','.tsx','.jsx','.cs','.java','.kt','.go','.rs','.cpp','.h','.c','.css','.yaml','.yml','.ini','.config','.sql','.toml','.sln','.csproj','.props','.targets','.xaml','.vue','.swift','.rb','.php','.sh','.bat','.pdf','.docx','.pptx','.xlsx')
- $files=@(Get-ChildItem -LiteralPath $Root -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $extensions -contains $_.Extension.ToLowerInvariant() -and $_.FullName -notmatch '[\\/](\.git|bin|obj|node_modules|\.vs|venv|\.venv|dist|build|packages|target|__pycache__)[\\/]' } | Select-Object -First 300)
+ $files=@(Get-ChildItem -LiteralPath $Root -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $extensions -contains $_.Extension.ToLowerInvariant() -and $_.FullName -notmatch '[\\/](\.git|bin|obj|node_modules|\.vs|venv|\.venv|dist|build|packages|target|__pycache__)[\\/]' } | Select-Object -First 1000)
  $builder=New-Object System.Text.StringBuilder
  [void]$builder.AppendLine("Проект $Root; текстовых файлов обнаружено: $($files.Count).")
  foreach($f in $files){$rel=$f.FullName.Substring($Root.TrimEnd('\').Length).TrimStart('\');[void]$builder.AppendLine("- $rel")}
  $terms=@($Question.ToLowerInvariant() -split '[^\p{L}\p{Nd}_-]+' | Where-Object {$_.Length -ge 3} | Select-Object -Unique)
- $ranked=@($files | ForEach-Object {$score=0;foreach($t in $terms){if($_.Name.ToLowerInvariant().Contains($t)){$score+=3};if($_.DirectoryName.ToLowerInvariant().Contains($t)){$score++}};[pscustomobject]@{File=$_;Score=$score}} | Sort-Object Score -Descending | Select-Object -First 16)
- $budget=35000
- foreach($entry in $ranked){if($budget -le 0){break};$f=$entry.File;if($f.Length -gt 2MB){continue};try{$lim=[math]::Min(12000,$budget);$reader=New-Object System.IO.StreamReader($f.FullName,$true);try{$chars=New-Object char[] $lim;$n=$reader.Read($chars,0,$lim);$txt=[System.String]::new($chars,0,$n)}finally{$reader.Dispose()};$rel=$f.FullName.Substring($Root.TrimEnd('\').Length).TrimStart('\');[void]$builder.AppendLine("`n--- $rel ---`n$txt");$budget-=$n}catch{}}
+ $ranked=@($files | ForEach-Object {$score=0;foreach($t in $terms){if($_.Name.ToLowerInvariant().Contains($t)){$score+=3};if($_.DirectoryName.ToLowerInvariant().Contains($t)){$score++}};[pscustomobject]@{File=$_;Score=$score}} | Sort-Object Score -Descending | Select-Object -First 32)
+ $budget=120000
+ foreach($entry in $ranked){if($budget -le 0){break};$f=$entry.File;if($f.Length -gt 5MB){continue};try{$lim=[math]::Min(25000,$budget);$relative=$f.FullName.Substring($Root.TrimEnd('\').Length).TrimStart('\');if($f.Extension -in @('.pdf','.docx','.pptx','.xlsx')){$txt=Read-FileExcerpt $f.FullName $lim}else{$reader=New-Object System.IO.StreamReader($f.FullName,$true);try{$chars=New-Object char[] $lim;$n=$reader.Read($chars,0,$lim);$txt=[System.String]::new($chars,0,$n)}finally{$reader.Dispose()}};[void]$builder.AppendLine("`n--- $relative ---`n$txt");$budget-=$txt.Length}catch{}}
  if($budget -le 0){[void]$builder.AppendLine("`n[Контекст ограничен размером, часть исходников не приложена.]`n")}
  return $builder.ToString()
 }
@@ -343,8 +344,8 @@ function Send-Message {
  }
  if($modelBox.SelectedItem){$script:Current.Model=[string]$modelBox.SelectedItem}
  if($pathLabel.Text -ne 'Проект не выбран'){$script:Current.Workspace=$pathLabel.Text}
- $content=$userText
- foreach($p in @($script:Attached)){try{$content+="`n`n$(Read-FileExcerpt $p)"}catch{$content+="`n[Не удалось прочитать $p]"}}
+ $content=$userText;$attachmentBudget=600000
+ foreach($p in @($script:Attached)){if($attachmentBudget -le 0){$content+="`n`n[Остальные вложения пропущены: общий текстовый лимит запроса исчерпан.]";break};$fileBudget=[math]::Min(250000,$attachmentBudget);try{$excerpt=Read-FileExcerpt $p $fileBudget;$content+="`n`n$excerpt";$attachmentBudget-=$excerpt.Length}catch{$content+="`n[Не удалось прочитать $p]"}}
  if($script:Current.Workspace -and (Test-Path -LiteralPath $script:Current.Workspace -PathType Container)){
   $content+="`n`n"+(Get-ProjectContext $script:Current.Workspace $userText)
  }
@@ -367,11 +368,11 @@ function Send-Message {
 $worker.add_DoWork({param($sender,$e)
  $imagePaths=@($e.Argument.Images)
  if($imagePaths.Count -gt 0){
-  if($imagePaths.Count -gt 5){throw 'Можно прикрепить не более пяти изображений за один запрос.'}
+  if($imagePaths.Count -gt 8){throw 'Можно прикрепить не более восьми изображений за один запрос.'}
   $showBody=ConvertTo-Json -Compress @{model=$e.Argument.Model};$modelInfo=Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:11434/api/show' -ContentType 'application/json' -Body $showBody -TimeoutSec 20
   if(@($modelInfo.capabilities) -notcontains 'vision'){throw 'Выбранная модель не поддерживает изображения. Выбери модель со зрением, например gemma4, и повтори запрос.'}
   $encodedImages=New-Object System.Collections.Generic.List[string];$totalImageBytes=0L
-  foreach($imagePath in $imagePaths){$imageInfo=Get-Item -LiteralPath $imagePath;if($imageInfo.Length -gt 20MB){throw "Изображение «$($imageInfo.Name)» больше 20 МБ. Уменьши его размер и прикрепи снова."};$totalImageBytes+=$imageInfo.Length;if($totalImageBytes -gt 40MB){throw 'Суммарный размер изображений больше 40 МБ. Прикрепи меньше файлов.'};$encodedImages.Add([Convert]::ToBase64String([System.IO.File]::ReadAllBytes($imagePath)))}
+  foreach($imagePath in $imagePaths){$imageInfo=Get-Item -LiteralPath $imagePath;if($imageInfo.Length -gt 40MB){throw "Изображение «$($imageInfo.Name)» больше 40 МБ. Уменьши его размер и прикрепи снова."};$totalImageBytes+=$imageInfo.Length;if($totalImageBytes -gt 80MB){throw 'Суммарный размер изображений больше 80 МБ. Прикрепи меньше файлов.'};$encodedImages.Add([Convert]::ToBase64String([System.IO.File]::ReadAllBytes($imagePath)))}
   $lastMessage=$e.Argument.Messages[-1];if($lastMessage -is [System.Collections.IDictionary]){$lastMessage['images']=$encodedImages.ToArray()}else{$lastMessage|Add-Member -NotePropertyName images -NotePropertyValue $encodedImages.ToArray() -Force}
  }
  $messages=@($e.Argument.Messages)

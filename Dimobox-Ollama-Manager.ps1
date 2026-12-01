@@ -31,6 +31,8 @@ $script:ChatScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat.ps1'
 $script:ChatGuiScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat-GUI.ps1'
 $script:SettingsPath = Join-Path $env:LOCALAPPDATA 'Dimobox Ollama\settings.json'
 $script:PluginRoot = Join-Path $env:LOCALAPPDATA 'Dimobox Ollama\plugins'
+$script:PluginCatalogUri = 'https://raw.githubusercontent.com/Dimobox-official/dimobox-ollama-setup/main/plugins/index.json'
+$script:PluginCatalog = @()
 $script:Themes = @(
  [pscustomobject]@{Key='dark';Name='Тёмная';Base='#18191C';Side='#1E1F22';Surface='#2A2B2F';Input='#303136';Text='#EBEBEE';Muted='#A0A2AA';Accent='#426EDC'},
  [pscustomobject]@{Key='black';Name='Чёрная OLED';Base='#090A0C';Side='#111215';Surface='#1B1C20';Input='#202126';Text='#F2F2F4';Muted='#A2A5AE';Accent='#5592FF'},
@@ -66,8 +68,8 @@ $script:Catalog = @(
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Dimobox Oolama Manager'
-$form.Size = New-Object System.Drawing.Size(760, 650)
-$form.MinimumSize = New-Object System.Drawing.Size(980, 650)
+$form.Size = New-Object System.Drawing.Size(1020, 680)
+$form.MinimumSize = New-Object System.Drawing.Size(980, 660)
 $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
 $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
@@ -87,24 +89,45 @@ $themeLabel = New-Object System.Windows.Forms.Label
 $themeLabel.Text = 'Тема'
 $themeLabel.Location = New-Object System.Drawing.Point(500, 24)
 $themeLabel.Size = New-Object System.Drawing.Size(46, 24)
+$themeLabel.Anchor = 'Top,Right'
 $form.Controls.Add($themeLabel)
 $themeBox = New-Object System.Windows.Forms.ComboBox
 $themeBox.DropDownStyle = 'DropDownList'
 $themeBox.Location = New-Object System.Drawing.Point(548, 18)
 $themeBox.Size = New-Object System.Drawing.Size(172, 30)
+$themeBox.Anchor = 'Top,Right'
 $themeBox.DisplayMember = 'Name'
 foreach($theme in $script:Themes){[void]$themeBox.Items.Add($theme)}
 $form.Controls.Add($themeBox)
 
 $tabs = New-Object System.Windows.Forms.TabControl
 $tabs.Location = New-Object System.Drawing.Point(24, 60)
-$tabs.Size = New-Object System.Drawing.Size(696, 480)
+$tabs.Size = New-Object System.Drawing.Size(972, 510)
 $tabs.Anchor = 'Top,Bottom,Left,Right'
+$tabs.DrawMode = [System.Windows.Forms.TabDrawMode]::OwnerDrawFixed
+$tabs.SizeMode = [System.Windows.Forms.TabSizeMode]::Fixed
+$tabs.ItemSize = New-Object System.Drawing.Size(128, 28)
+$tabs.Add_DrawItem({
+    $currentTheme = $script:Themes | Where-Object Key -eq $script:ManagerTheme | Select-Object -First 1
+    if (-not $currentTheme) { $currentTheme = $script:Themes[0] }
+    $rect = $_.Bounds
+    $isSelected = ($_.Index -eq $tabs.SelectedIndex)
+    $fill = if ($isSelected) { [System.Drawing.ColorTranslator]::FromHtml($currentTheme.Accent) } else { [System.Drawing.ColorTranslator]::FromHtml($currentTheme.Surface) }
+    $ink = [System.Drawing.ColorTranslator]::FromHtml($currentTheme.Text)
+    $brush = New-Object System.Drawing.SolidBrush($fill)
+    try { $_.Graphics.FillRectangle($brush, $rect) } finally { $brush.Dispose() }
+    [System.Windows.Forms.TextRenderer]::DrawText($_.Graphics, $tabs.TabPages[$_.Index].Text, $tabs.Font, $rect, $ink, ([System.Windows.Forms.TextFormatFlags]::HorizontalCenter -bor [System.Windows.Forms.TextFormatFlags]::VerticalCenter))
+}.GetNewClosure())
 $form.Controls.Add($tabs)
 
 $installedPage = New-Object System.Windows.Forms.TabPage
 $installedPage.Text = 'Установленные'
 $tabs.TabPages.Add($installedPage)
+$installedLabel = New-Object System.Windows.Forms.Label
+$installedLabel.Text = 'Выбери модель и открой её в графическом чате или консоли:'
+$installedLabel.Location = New-Object System.Drawing.Point(14, 12)
+$installedLabel.Size = New-Object System.Drawing.Size(920, 24)
+$installedPage.Controls.Add($installedLabel)
 $catalogPage = New-Object System.Windows.Forms.TabPage
 $catalogPage.Text = 'Установить'
 $tabs.TabPages.Add($catalogPage)
@@ -115,16 +138,19 @@ $tabs.TabPages.Add($permissionsPage)
 $pluginsPage = New-Object System.Windows.Forms.TabPage
 $pluginsPage.Text = 'Моды'
 $tabs.TabPages.Add($pluginsPage)
+$pluginStorePage = New-Object System.Windows.Forms.TabPage
+$pluginStorePage.Text = 'Магазин модов'
+$tabs.TabPages.Add($pluginStorePage)
 
-foreach ($page in @($installedPage, $catalogPage, $permissionsPage, $pluginsPage)) {
+foreach ($page in @($installedPage, $catalogPage, $permissionsPage, $pluginsPage, $pluginStorePage)) {
     $page.UseVisualStyleBackColor = $false
     $page.BackColor = [System.Drawing.Color]::FromArgb(24, 27, 35)
     $page.ForeColor = [System.Drawing.Color]::White
 }
 
 $installedList = New-Object System.Windows.Forms.ListBox
-$installedList.Location = New-Object System.Drawing.Point(14, 14)
-$installedList.Size = New-Object System.Drawing.Size(650, 330)
+$installedList.Location = New-Object System.Drawing.Point(14, 42)
+$installedList.Size = New-Object System.Drawing.Size(920, 302)
 $installedList.Anchor = 'Top,Bottom,Left,Right'
 $installedList.BackColor = [System.Drawing.Color]::FromArgb(38, 43, 54)
 $installedList.ForeColor = [System.Drawing.Color]::White
@@ -137,27 +163,36 @@ $refreshButton.Location = New-Object System.Drawing.Point(14, 358)
 $refreshButton.Size = New-Object System.Drawing.Size(150, 36)
 $installedPage.Controls.Add($refreshButton)
 $openButton = New-Object System.Windows.Forms.Button
-$openButton.Text = 'Открыть чат'
-$openButton.Location = New-Object System.Drawing.Point(390, 358)
-$openButton.Size = New-Object System.Drawing.Size(130, 36)
+$openButton.Text = 'Графический чат'
+$openButton.Location = New-Object System.Drawing.Point(206, 358)
+$openButton.Size = New-Object System.Drawing.Size(180, 36)
 $installedPage.Controls.Add($openButton)
+$openButton.AccessibleName = 'Графический чат'
+$openButton.AccessibleDescription = 'Открывает выбранную установленную модель в графическом окне.'
+$consoleButton = New-Object System.Windows.Forms.Button
+$consoleButton.Text = 'Чат в консоли'
+$consoleButton.Location = New-Object System.Drawing.Point(444, 358)
+$consoleButton.Size = New-Object System.Drawing.Size(170, 36)
+$installedPage.Controls.Add($consoleButton)
+$consoleButton.AccessibleName = 'Чат в консоли'
+$consoleButton.AccessibleDescription = 'Открывает выбранную установленную модель в окне PowerShell.'
 $deleteButton = New-Object System.Windows.Forms.Button
-$deleteButton.Text = 'Удалить выбранное'
-$deleteButton.Location = New-Object System.Drawing.Point(530, 358)
-$deleteButton.Size = New-Object System.Drawing.Size(134, 36)
+$deleteButton.Text = 'Удалить модель'
+$deleteButton.Location = New-Object System.Drawing.Point(666, 358)
+$deleteButton.Size = New-Object System.Drawing.Size(170, 36)
 $installedPage.Controls.Add($deleteButton)
 
 $catalogLabel = New-Object System.Windows.Forms.Label
 $catalogLabel.Text = 'Отметьте одну или несколько моделей. Можно также ввести тег из каталога Ollama.'
 $catalogLabel.Location = New-Object System.Drawing.Point(14, 12)
-$catalogLabel.Size = New-Object System.Drawing.Size(650, 28)
+$catalogLabel.Size = New-Object System.Drawing.Size(920, 28)
 $catalogPage.Controls.Add($catalogLabel)
 $catalogList = New-Object System.Windows.Forms.CheckedListBox
 $catalogList.CheckOnClick = $true
 $catalogList.IntegralHeight = $false
 $catalogList.HorizontalScrollbar = $true
 $catalogList.Location = New-Object System.Drawing.Point(14, 43)
-$catalogList.Size = New-Object System.Drawing.Size(650, 270)
+$catalogList.Size = New-Object System.Drawing.Size(920, 270)
 $catalogList.Anchor = 'Top,Bottom,Left,Right'
 $catalogList.BackColor = [System.Drawing.Color]::FromArgb(38, 43, 54)
 $catalogList.ForeColor = [System.Drawing.Color]::White
@@ -170,103 +205,103 @@ $customLabel.Size = New-Object System.Drawing.Size(85, 25)
 $catalogPage.Controls.Add($customLabel)
 $customTag = New-Object System.Windows.Forms.TextBox
 $customTag.Location = New-Object System.Drawing.Point(100, 319)
-$customTag.Size = New-Object System.Drawing.Size(360, 28)
+$customTag.Size = New-Object System.Drawing.Size(550, 28)
 $customTag.BackColor = [System.Drawing.Color]::FromArgb(38, 43, 54)
 $customTag.ForeColor = [System.Drawing.Color]::White
 $catalogPage.Controls.Add($customTag)
 $installButton = New-Object System.Windows.Forms.Button
 $installButton.Text = 'Скачать и подготовить'
-$installButton.Location = New-Object System.Drawing.Point(470, 316)
-$installButton.Size = New-Object System.Drawing.Size(194, 34)
+$installButton.Location = New-Object System.Drawing.Point(680, 316)
+$installButton.Size = New-Object System.Drawing.Size(254, 34)
 $catalogPage.Controls.Add($installButton)
 $installProgress = New-Object System.Windows.Forms.ProgressBar
 $installProgress.Location = New-Object System.Drawing.Point(14, 365)
-$installProgress.Size = New-Object System.Drawing.Size(650, 18)
+$installProgress.Size = New-Object System.Drawing.Size(920, 18)
 $installProgress.Anchor = 'Bottom,Left,Right'
 $installPageProgress = $installProgress
 $catalogPage.Controls.Add($installProgress)
 $installStatus = New-Object System.Windows.Forms.Label
 $installStatus.Text = 'Модели хранятся локально. Другие модели останутся установленными.'
 $installStatus.Location = New-Object System.Drawing.Point(14, 388)
-$installStatus.Size = New-Object System.Drawing.Size(650, 38)
+$installStatus.Size = New-Object System.Drawing.Size(920, 38)
 $installStatus.Anchor = 'Bottom,Left,Right'
 $catalogPage.Controls.Add($installStatus)
 
 $folderCheck = New-Object System.Windows.Forms.CheckBox
-$folderCheck.Text = 'Разрешать чтение только из указанной папки и её подпапок'
+$folderCheck.Text = 'Ограничить проект указанной папкой и подпапками'
 $folderCheck.Location = New-Object System.Drawing.Point(16, 20)
-$folderCheck.Size = New-Object System.Drawing.Size(630, 30)
+$folderCheck.Size = New-Object System.Drawing.Size(920, 30)
 $permissionsPage.Controls.Add($folderCheck)
 $folderText = New-Object System.Windows.Forms.TextBox
 $folderText.Location = New-Object System.Drawing.Point(16, 57)
-$folderText.Size = New-Object System.Drawing.Size(520, 28)
+$folderText.Size = New-Object System.Drawing.Size(790, 28)
 $folderText.BackColor = [System.Drawing.Color]::FromArgb(38, 43, 54)
 $folderText.ForeColor = [System.Drawing.Color]::White
 $permissionsPage.Controls.Add($folderText)
 $browseFolderButton = New-Object System.Windows.Forms.Button
 $browseFolderButton.Text = 'Выбрать папку'
-$browseFolderButton.Location = New-Object System.Drawing.Point(548, 54)
-$browseFolderButton.Size = New-Object System.Drawing.Size(116, 34)
+$browseFolderButton.Location = New-Object System.Drawing.Point(822, 54)
+$browseFolderButton.Size = New-Object System.Drawing.Size(112, 34)
 $permissionsPage.Controls.Add($browseFolderButton)
 $internetCheck = New-Object System.Windows.Forms.CheckBox
-$internetCheck.Text = 'Разрешать ИИ искать/читать веб-страницы и готовить скачивания'
+$internetCheck.Text = 'Разрешить ИИ поиск, чтение веба и скачивание'
 $internetCheck.Location = New-Object System.Drawing.Point(16, 112)
-$internetCheck.Size = New-Object System.Drawing.Size(630, 30)
+$internetCheck.Size = New-Object System.Drawing.Size(920, 30)
 $permissionsPage.Controls.Add($internetCheck)
 $projectReadCheck = New-Object System.Windows.Forms.CheckBox
-$projectReadCheck.Text = 'Разрешать чтение любой папки проекта, выбранной прямо в чате'
+$projectReadCheck.Text = 'Разрешить чтение выбранной в чате папки проекта'
 $projectReadCheck.Location = New-Object System.Drawing.Point(16, 150)
-$projectReadCheck.Size = New-Object System.Drawing.Size(630, 30)
+$projectReadCheck.Size = New-Object System.Drawing.Size(920, 30)
 $permissionsPage.Controls.Add($projectReadCheck)
 $projectEditCheck = New-Object System.Windows.Forms.CheckBox
-$projectEditCheck.Text = 'Постоянно разрешить применять изменения к файлам выбранного проекта (с резервной копией)'
+$projectEditCheck.Text = 'Разрешить запись кода в проект (с резервной копией)'
 $projectEditCheck.Location = New-Object System.Drawing.Point(16, 185)
-$projectEditCheck.Size = New-Object System.Drawing.Size(640, 30)
+$projectEditCheck.Size = New-Object System.Drawing.Size(920, 30)
 $permissionsPage.Controls.Add($projectEditCheck)
 $gitCheck = New-Object System.Windows.Forms.CheckBox
-$gitCheck.Text = 'Постоянно разрешить Git/GitHub-команды в выбранном проекте'
+$gitCheck.Text = 'Разрешить команды Git и GitHub в проекте'
 $gitCheck.Location = New-Object System.Drawing.Point(16, 220)
-$gitCheck.Size = New-Object System.Drawing.Size(640, 30)
+$gitCheck.Size = New-Object System.Drawing.Size(920, 30)
 $permissionsPage.Controls.Add($gitCheck)
 $permissionNote = New-Object System.Windows.Forms.Label
-$permissionNote.Text = 'Настройки сохраняются на этом компьютере до выключения переключателя. Автоподтверждения отключены по умолчанию. Интернет-страницы считаются недоверенными; скачанные программы и скрипты не запускаются автоматически и всегда требуют отдельного подтверждения.'
+$permissionNote.Text = 'Настройки хранятся на этом ПК. Автоподтверждения выключены изначально. Программы и скрипты не запускаются сами и требуют отдельного подтверждения.'
 $permissionNote.Location = New-Object System.Drawing.Point(16, 257)
-$permissionNote.Size = New-Object System.Drawing.Size(640, 48)
+$permissionNote.Size = New-Object System.Drawing.Size(920, 48)
 $permissionsPage.Controls.Add($permissionNote)
 $autoApproveEditsCheck = New-Object System.Windows.Forms.CheckBox
-$autoApproveEditsCheck.Text = 'Не спрашивать подтверждение перед записью кода (кнопка «Применить код» остаётся)'
+$autoApproveEditsCheck.Text = 'Автоподтверждать запись кода (кнопка «Применить код» остаётся)'
 $autoApproveEditsCheck.Location = New-Object System.Drawing.Point(16, 307)
-$autoApproveEditsCheck.Size = New-Object System.Drawing.Size(650, 32)
+$autoApproveEditsCheck.Size = New-Object System.Drawing.Size(920, 32)
 $permissionsPage.Controls.Add($autoApproveEditsCheck)
 $autoApproveCommitCheck = New-Object System.Windows.Forms.CheckBox
-$autoApproveCommitCheck.Text = 'Не спрашивать подтверждение перед Git commit (добавляет все изменения проекта)'
+$autoApproveCommitCheck.Text = 'Автоподтверждать Git commit (добавляет все изменения)'
 $autoApproveCommitCheck.Location = New-Object System.Drawing.Point(16, 341)
-$autoApproveCommitCheck.Size = New-Object System.Drawing.Size(650, 32)
+$autoApproveCommitCheck.Size = New-Object System.Drawing.Size(920, 32)
 $permissionsPage.Controls.Add($autoApproveCommitCheck)
 $autoApprovePushCheck = New-Object System.Windows.Forms.CheckBox
-$autoApprovePushCheck.Text = 'Не спрашивать подтверждение перед отправкой Git push в удалённый репозиторий'
+$autoApprovePushCheck.Text = 'Автоподтверждать отправку Git push'
 $autoApprovePushCheck.Location = New-Object System.Drawing.Point(16, 375)
-$autoApprovePushCheck.Size = New-Object System.Drawing.Size(650, 32)
+$autoApprovePushCheck.Size = New-Object System.Drawing.Size(920, 32)
 $permissionsPage.Controls.Add($autoApprovePushCheck)
 $autoApprovePublishCheck = New-Object System.Windows.Forms.CheckBox
-$autoApprovePublishCheck.Text = 'Не спрашивать подтверждение перед созданием репозитория GitHub и публикацией'
+$autoApprovePublishCheck.Text = 'Автоподтверждать создание репозитория GitHub'
 $autoApprovePublishCheck.Location = New-Object System.Drawing.Point(16, 409)
-$autoApprovePublishCheck.Size = New-Object System.Drawing.Size(650, 32)
+$autoApprovePublishCheck.Size = New-Object System.Drawing.Size(920, 32)
 $permissionsPage.Controls.Add($autoApprovePublishCheck)
 $autoApprovePluginCheck = New-Object System.Windows.Forms.CheckBox
-$autoApprovePluginCheck.Text = 'Не спрашивать перед включением модов (их PowerShell-код получает доступ к учётной записи)'
+$autoApprovePluginCheck.Text = 'Автоподтверждать включение модов (код работает от твоей учётной записи)'
 $autoApprovePluginCheck.Location = New-Object System.Drawing.Point(16, 443)
-$autoApprovePluginCheck.Size = New-Object System.Drawing.Size(650, 32)
+$autoApprovePluginCheck.Size = New-Object System.Drawing.Size(920, 32)
 $permissionsPage.Controls.Add($autoApprovePluginCheck)
 $autoApproveDeleteCheck = New-Object System.Windows.Forms.CheckBox
-$autoApproveDeleteCheck.Text = 'Не спрашивать перед удалением чатов, моделей и исходников модов'
+$autoApproveDeleteCheck.Text = 'Автоподтверждать удаление чатов, моделей и модов'
 $autoApproveDeleteCheck.Location = New-Object System.Drawing.Point(16, 477)
-$autoApproveDeleteCheck.Size = New-Object System.Drawing.Size(650, 32)
+$autoApproveDeleteCheck.Size = New-Object System.Drawing.Size(920, 32)
 $permissionsPage.Controls.Add($autoApproveDeleteCheck)
 $autoApproveDownloadsCheck = New-Object System.Windows.Forms.CheckBox
-$autoApproveDownloadsCheck.Text = 'Сохранять запрошенные ИИ файлы из интернета без окна подтверждения (не запускать их автоматически)'
+$autoApproveDownloadsCheck.Text = 'Автосохранять обычные загрузки (программы всегда спрашивают)'
 $autoApproveDownloadsCheck.Location = New-Object System.Drawing.Point(16, 511)
-$autoApproveDownloadsCheck.Size = New-Object System.Drawing.Size(650, 32)
+$autoApproveDownloadsCheck.Size = New-Object System.Drawing.Size(920, 32)
 $permissionsPage.Controls.Add($autoApproveDownloadsCheck)
 $savePermissionsButton = New-Object System.Windows.Forms.Button
 $savePermissionsButton.Text = 'Сохранить разрешения'
@@ -276,34 +311,45 @@ $permissionsPage.Controls.Add($savePermissionsButton)
 $permissionsStatus = New-Object System.Windows.Forms.Label
 $permissionsStatus.Text = ''
 $permissionsStatus.Location = New-Object System.Drawing.Point(16, 593)
-$permissionsStatus.Size = New-Object System.Drawing.Size(640, 45)
+$permissionsStatus.Size = New-Object System.Drawing.Size(920, 45)
 $permissionsPage.Controls.Add($permissionsStatus)
 
 $pluginNote=New-Object System.Windows.Forms.Label
 $pluginNote.Text='Моды — открытый исходный код для команд, подсказок и интерфейса чата. Совместимый мод должен содержать dimobox-plugin.json, LICENSE и PowerShell-модуль. Исходный код можно анализировать локальной моделью.'
-$pluginNote.Location=New-Object System.Drawing.Point(14,12);$pluginNote.Size=New-Object System.Drawing.Size(650,48);$pluginsPage.Controls.Add($pluginNote)
+$pluginNote.Location=New-Object System.Drawing.Point(14,12);$pluginNote.Size=New-Object System.Drawing.Size(920,48);$pluginsPage.Controls.Add($pluginNote)
 $pluginList=New-Object System.Windows.Forms.ListBox
-$pluginList.Location=New-Object System.Drawing.Point(14,66);$pluginList.Size=New-Object System.Drawing.Size(650,235);$pluginList.Anchor='Top,Bottom,Left,Right'
+$pluginList.Location=New-Object System.Drawing.Point(14,66);$pluginList.Size=New-Object System.Drawing.Size(920,235);$pluginList.Anchor='Top,Bottom,Left,Right'
 $pluginList.BackColor=[System.Drawing.Color]::FromArgb(38,43,54);$pluginList.ForeColor=[System.Drawing.Color]::White;$pluginList.DisplayMember='Display';$pluginsPage.Controls.Add($pluginList)
-$pluginUrlText=New-Object System.Windows.Forms.TextBox;$pluginUrlText.Location=New-Object System.Drawing.Point(14,310);$pluginUrlText.Size=New-Object System.Drawing.Size(390,28);$pluginUrlText.Text='https://github.com/owner/repository';$pluginUrlText.BackColor=[System.Drawing.Color]::FromArgb(38,43,54);$pluginUrlText.ForeColor=[System.Drawing.Color]::White;$pluginsPage.Controls.Add($pluginUrlText)
-$pluginCloneButton=New-Object System.Windows.Forms.Button;$pluginCloneButton.Text='Скачать и установить';$pluginCloneButton.Location=New-Object System.Drawing.Point(412,306);$pluginCloneButton.Size=New-Object System.Drawing.Size(252,36);$pluginsPage.Controls.Add($pluginCloneButton)
+$pluginUrlText=New-Object System.Windows.Forms.TextBox;$pluginUrlText.Location=New-Object System.Drawing.Point(14,310);$pluginUrlText.Size=New-Object System.Drawing.Size(550,28);$pluginUrlText.Text='https://github.com/owner/repository';$pluginUrlText.BackColor=[System.Drawing.Color]::FromArgb(38,43,54);$pluginUrlText.ForeColor=[System.Drawing.Color]::White;$pluginsPage.Controls.Add($pluginUrlText)
+$pluginCloneButton=New-Object System.Windows.Forms.Button;$pluginCloneButton.Text='Скачать и установить';$pluginCloneButton.Location=New-Object System.Drawing.Point(580,306);$pluginCloneButton.Size=New-Object System.Drawing.Size(354,36);$pluginsPage.Controls.Add($pluginCloneButton)
 $pluginInstallButton=New-Object System.Windows.Forms.Button;$pluginInstallButton.Text='Установить из папки…';$pluginInstallButton.Location=New-Object System.Drawing.Point(14,351);$pluginInstallButton.Size=New-Object System.Drawing.Size(165,36);$pluginsPage.Controls.Add($pluginInstallButton)
 $pluginToggleButton=New-Object System.Windows.Forms.Button;$pluginToggleButton.Text='Включить / выключить';$pluginToggleButton.Location=New-Object System.Drawing.Point(188,351);$pluginToggleButton.Size=New-Object System.Drawing.Size(175,36);$pluginsPage.Controls.Add($pluginToggleButton)
 $pluginAnalyzeButton=New-Object System.Windows.Forms.Button;$pluginAnalyzeButton.Text='Анализ ИИ';$pluginAnalyzeButton.Location=New-Object System.Drawing.Point(372,351);$pluginAnalyzeButton.Size=New-Object System.Drawing.Size(115,36);$pluginsPage.Controls.Add($pluginAnalyzeButton)
 $pluginRemoveButton=New-Object System.Windows.Forms.Button;$pluginRemoveButton.Text='Удалить';$pluginRemoveButton.Location=New-Object System.Drawing.Point(496,351);$pluginRemoveButton.Size=New-Object System.Drawing.Size(168,36);$pluginsPage.Controls.Add($pluginRemoveButton)
-$pluginStatus=New-Object System.Windows.Forms.Label;$pluginStatus.Text='Перед включением проверьте исходники: мод работает с правами текущего пользователя.';$pluginStatus.Location=New-Object System.Drawing.Point(14,394);$pluginStatus.Size=New-Object System.Drawing.Size(650,42);$pluginsPage.Controls.Add($pluginStatus)
+$pluginStatus=New-Object System.Windows.Forms.Label;$pluginStatus.Text='Перед включением проверьте исходники: мод работает с правами текущего пользователя.';$pluginStatus.Location=New-Object System.Drawing.Point(14,394);$pluginStatus.Size=New-Object System.Drawing.Size(920,42);$pluginsPage.Controls.Add($pluginStatus)
+
+$storeHeading=New-Object System.Windows.Forms.Label;$storeHeading.Text='Каталог Dimobox';$storeHeading.Font=New-Object System.Drawing.Font('Segoe UI Semibold',14);$storeHeading.Location=New-Object System.Drawing.Point(14,12);$storeHeading.Size=New-Object System.Drawing.Size(500,30);$pluginStorePage.Controls.Add($storeHeading)
+$storeIntro=New-Object System.Windows.Forms.Label;$storeIntro.Text='Здесь появляются только моды, которые прошли ИИ-анализ исходников и отдельное одобрение владельца каталога.';$storeIntro.Location=New-Object System.Drawing.Point(14,48);$storeIntro.Size=New-Object System.Drawing.Size(920,42);$pluginStorePage.Controls.Add($storeIntro)
+$storeRefreshButton=New-Object System.Windows.Forms.Button;$storeRefreshButton.Text='Обновить каталог';$storeRefreshButton.Location=New-Object System.Drawing.Point(14,98);$storeRefreshButton.Size=New-Object System.Drawing.Size(170,36);$pluginStorePage.Controls.Add($storeRefreshButton)
+$storeList=New-Object System.Windows.Forms.ListBox;$storeList.Location=New-Object System.Drawing.Point(14,144);$storeList.Size=New-Object System.Drawing.Size(920,150);$storeList.Anchor='Top,Bottom,Left,Right';$storeList.BackColor=[System.Drawing.Color]::FromArgb(38,43,54);$storeList.ForeColor=[System.Drawing.Color]::White;$storeList.DisplayMember='Display';$pluginStorePage.Controls.Add($storeList)
+$storeDetails=New-Object System.Windows.Forms.TextBox;$storeDetails.Location=New-Object System.Drawing.Point(14,304);$storeDetails.Size=New-Object System.Drawing.Size(920,74);$storeDetails.Multiline=$true;$storeDetails.ReadOnly=$true;$storeDetails.ScrollBars='Vertical';$storeDetails.Anchor='Bottom,Left,Right';$storeDetails.BackColor=[System.Drawing.Color]::FromArgb(38,43,54);$storeDetails.ForeColor=[System.Drawing.Color]::White;$pluginStorePage.Controls.Add($storeDetails)
+$storeInstallButton=New-Object System.Windows.Forms.Button;$storeInstallButton.Text='Скачать выбранный мод';$storeInstallButton.Location=New-Object System.Drawing.Point(14,386);$storeInstallButton.Size=New-Object System.Drawing.Size(220,34);$storeInstallButton.Anchor='Bottom,Left';$pluginStorePage.Controls.Add($storeInstallButton)
+$storeInstallButton.Enabled=$false
+$storeSubmitButton=New-Object System.Windows.Forms.Button;$storeSubmitButton.Text='Предложить мод владельцу';$storeSubmitButton.Location=New-Object System.Drawing.Point(248,386);$storeSubmitButton.Size=New-Object System.Drawing.Size(240,34);$storeSubmitButton.Anchor='Bottom,Left';$pluginStorePage.Controls.Add($storeSubmitButton)
+$storeSafety=New-Object System.Windows.Forms.Label;$storeSafety.Text='Одобренный мод всё равно выполняет код с правами текущей учётной записи; проверка не гарантирует безопасность.';$storeSafety.Location=New-Object System.Drawing.Point(14,428);$storeSafety.Size=New-Object System.Drawing.Size(920,32);$storeSafety.Anchor='Bottom,Left,Right';$pluginStorePage.Controls.Add($storeSafety)
 
 $authorLabel = New-Object System.Windows.Forms.Label
 $authorLabel.Text = 'Автор: Dimobox'
 $authorLabel.Location = New-Object System.Drawing.Point(24, 550)
-$authorLabel.Size = New-Object System.Drawing.Size(120, 25)
+$authorLabel.Size = New-Object System.Drawing.Size(140, 25)
+$authorLabel.Anchor = 'Bottom,Left'
 $form.Controls.Add($authorLabel)
 $links = @(
     @{Text='Telegram'; Url='https://t.me/dimobox_official'},
     @{Text='YouTube'; Url='https://youtube.com/@dimabox_tests?si=kAxgWQBDacU2y_Vq'},
     @{Text='Boosty'; Url='https://boosty.to/dimobox'}
 )
-$linkX = 150
+$linkX = 175
 foreach ($link in $links) {
     $linkLabel = New-Object System.Windows.Forms.LinkLabel
     $linkLabel.Text = $link.Text
@@ -311,6 +357,7 @@ foreach ($link in $links) {
     $linkLabel.ActiveLinkColor = [System.Drawing.Color]::White
     $linkLabel.Location = New-Object System.Drawing.Point($linkX, 550)
     $linkLabel.Size = New-Object System.Drawing.Size(90, 25)
+$linkLabel.Anchor = 'Bottom,Left'
     $linkUrl = $link.Url
     $linkLabel.Add_LinkClicked({ Start-Process $linkUrl }.GetNewClosure())
     $form.Controls.Add($linkLabel)
@@ -319,13 +366,14 @@ foreach ($link in $links) {
 
 function Set-ManagerTheme([string]$Key){
  $theme=$script:Themes|Where-Object Key -eq $Key|Select-Object -First 1;if(-not $theme){$theme=$script:Themes[0]}
+ $script:ManagerTheme=$theme.Key
  $base=[System.Drawing.ColorTranslator]::FromHtml($theme.Base);$side=[System.Drawing.ColorTranslator]::FromHtml($theme.Side);$surface=[System.Drawing.ColorTranslator]::FromHtml($theme.Surface);$inputColor=[System.Drawing.ColorTranslator]::FromHtml($theme.Input);$fg=[System.Drawing.ColorTranslator]::FromHtml($theme.Text);$muted=[System.Drawing.ColorTranslator]::FromHtml($theme.Muted);$accent=[System.Drawing.ColorTranslator]::FromHtml($theme.Accent)
- $form.BackColor=$base;$form.ForeColor=$fg;$title.ForeColor=$fg;$themeLabel.ForeColor=$fg;$themeBox.BackColor=$surface;$themeBox.ForeColor=$fg;$tabs.BackColor=$base
- foreach($page in @($installedPage,$catalogPage,$permissionsPage,$pluginsPage)){$page.BackColor=$base;$page.ForeColor=$fg}
- foreach($control in @($installedList,$catalogList,$pluginList)){$control.BackColor=$surface;$control.ForeColor=$fg}
- foreach($control in @($customTag,$folderText)){$control.BackColor=$inputColor;$control.ForeColor=$fg}
- foreach($control in @($refreshButton,$openButton,$deleteButton,$installButton,$browseFolderButton,$savePermissionsButton,$pluginCloneButton,$pluginInstallButton,$pluginToggleButton,$pluginAnalyzeButton,$pluginRemoveButton)){$control.BackColor=$surface;$control.ForeColor=$fg}
- foreach($control in @($folderCheck,$internetCheck,$projectReadCheck,$projectEditCheck,$gitCheck,$autoApproveEditsCheck,$autoApproveCommitCheck,$autoApprovePushCheck,$autoApprovePublishCheck,$autoApprovePluginCheck,$autoApproveDeleteCheck,$autoApproveDownloadsCheck,$catalogLabel,$customLabel,$pluginNote,$permissionNote,$permissionsStatus,$pluginStatus,$installStatus,$authorLabel)){$control.ForeColor=$fg;$control.BackColor=$base}
+ $form.BackColor=$base;$form.ForeColor=$fg;$title.ForeColor=$fg;$themeLabel.ForeColor=$fg;$themeBox.BackColor=$surface;$themeBox.ForeColor=$fg;$tabs.BackColor=$base;$tabs.Invalidate()
+ foreach($page in @($installedPage,$catalogPage,$permissionsPage,$pluginsPage,$pluginStorePage)){$page.BackColor=$base;$page.ForeColor=$fg}
+ foreach($control in @($installedList,$catalogList,$pluginList,$storeList)){$control.BackColor=$surface;$control.ForeColor=$fg}
+ foreach($control in @($customTag,$folderText,$storeDetails)){$control.BackColor=$inputColor;$control.ForeColor=$fg}
+ foreach($control in @($refreshButton,$openButton,$consoleButton,$deleteButton,$installButton,$browseFolderButton,$savePermissionsButton,$pluginCloneButton,$pluginInstallButton,$pluginToggleButton,$pluginAnalyzeButton,$pluginRemoveButton,$storeRefreshButton,$storeInstallButton,$storeSubmitButton)){$control.BackColor=$surface;$control.ForeColor=$fg}
+ foreach($control in @($folderCheck,$internetCheck,$projectReadCheck,$projectEditCheck,$gitCheck,$autoApproveEditsCheck,$autoApproveCommitCheck,$autoApprovePushCheck,$autoApprovePublishCheck,$autoApprovePluginCheck,$autoApproveDeleteCheck,$autoApproveDownloadsCheck,$catalogLabel,$customLabel,$pluginNote,$permissionNote,$permissionsStatus,$pluginStatus,$installStatus,$authorLabel,$installedLabel,$storeHeading,$storeIntro,$storeSafety)){$control.ForeColor=$fg;$control.BackColor=$base}
  foreach($control in $form.Controls){if($control -is [System.Windows.Forms.LinkLabel]){$control.LinkColor=$accent;$control.ForeColor=$accent}}
  $installProgress.ForeColor=$accent
 }
@@ -347,6 +395,44 @@ function Refresh-PluginList {
   $manifestPath=Join-Path $dir.FullName 'dimobox-plugin.json'
   try{$manifest=Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json;$display="$($manifest.name)  v$($manifest.version)  |  $(if($manifest.enabled){'включён'}else{'выключен'})";[void]$pluginList.Items.Add([pscustomobject]@{Name=[string]$manifest.name;Directory=$dir.FullName;Manifest=$manifest;Display=$display})}catch{}
  }
+}
+
+function Refresh-PluginStore {
+ $storeList.Items.Clear();$storeDetails.Clear();$storeInstallButton.Enabled=$false
+ $pluginStorePage.UseWaitCursor=$true;[System.Windows.Forms.Application]::DoEvents()
+ try{
+  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.12'; Accept='application/json' } -TimeoutSec 30
+  if([int]$catalog.schema_version -ne 1 -or -not ($catalog.PSObject.Properties.Name -contains 'entries')){throw 'Неподдерживаемый формат каталога.'}
+  $script:PluginCatalog=@($catalog.entries|Where-Object {$_.owner_approved -eq $true -and $_.approved_by -eq 'Dimobox' -and $_.ai_reviewed -eq $true -and $_.reviewed_commit -eq $_.commit -and $_.commit -match '^[a-f0-9]{40}$' -and $_.archive_sha256 -match '^[a-fA-F0-9]{64}$' -and $_.owner -match '^[A-Za-z0-9_.-]+$' -and $_.repo -match '^[A-Za-z0-9_.-]+$' -and $_.source -eq ("https://github.com/"+$_.owner+"/"+$_.repo) -and $_.license -and $_.name -and $_.version -and $_.review_report -and $_.reviewed_at -and $_.ai_model})
+  foreach($entry in $script:PluginCatalog){[void]$storeList.Items.Add([pscustomobject]@{Entry=$entry;Display="$($entry.name)  v$($entry.version)  |  $($entry.license)  |  одобрено Dimobox"})}
+  if(-not $storeList.Items.Count){$storeDetails.Text='Каталог пока пуст. Предложи исходный код через кнопку ниже. После проверки ИИ и решения владельца одобренная версия появится здесь.'}
+  else{$pluginStatus.Text="Каталог обновлён. Одобрено модов: $($storeList.Items.Count)."}
+ }catch{$storeDetails.Text="Не удалось загрузить каталог GitHub:`r`n$($_.Exception.Message)";$pluginStatus.Text='Магазин недоступен: проверь подключение к интернету.'}
+ finally{$pluginStorePage.UseWaitCursor=$false}
+}
+
+function Install-StorePlugin($Entry){
+ if(-not $Entry -or $Entry.owner_approved -ne $true -or $Entry.ai_reviewed -ne $true -or $Entry.reviewed_commit -ne $Entry.commit){throw 'Плагин не прошёл обязательную проверку и одобрение владельца.'}
+ $url="https://github.com/$($Entry.owner)/$($Entry.repo)/archive/$($Entry.commit).zip"
+ $root=Join-Path $env:LOCALAPPDATA ('Dimobox Ollama\plugin-store\'+[guid]::NewGuid().ToString('N'));$zip="$root.zip"
+ try{
+  New-Item -ItemType Directory -Path $root -Force|Out-Null;$pluginStatus.Text='Скачиваю закреплённую версию и сверяю SHA-256…';[System.Windows.Forms.Application]::DoEvents()
+  Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 120
+  if((Get-Item -LiteralPath $zip).Length -gt 50MB){throw 'Архив плагина больше 50 МБ. Установка отменена.'}
+  $actual=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+  if($actual -ne [string]$Entry.archive_sha256){throw 'SHA-256 архива не совпал с одобренной записью каталога. Установка остановлена.'}
+  Expand-Archive -LiteralPath $zip -DestinationPath $root -Force
+  $source=Get-ChildItem -LiteralPath $root -Directory|Select-Object -First 1;if(-not $source){throw 'Архив не содержит папки проекта.'}
+  $files=@(Get-ChildItem -LiteralPath $source.FullName -File -Recurse);$totalBytes=($files|Measure-Object -Property Length -Sum).Sum
+  $bad=@($files|Where-Object {(($_.Extension.ToLowerInvariant() -notin @('.ps1','.psm1','.psd1','.json','.md','.txt','.html','.css','.js','.ts','.cs','.yml','.yaml','.toml','.xml','.svg','.png','.ico')) -and ($_.Name -notin @('LICENSE','COPYING'))) -or $_.Length -gt 2MB})
+  if($bad.Count -or $files.Count -gt 200 -or $totalBytes -gt 30MB){throw 'Архив содержит неподдерживаемые, слишком большие файлы или превышает лимит 200 файлов / 30 МБ. Установка отменена.'}
+  $manifestPath=Join-Path $source.FullName 'dimobox-plugin.json';if(-not (Test-Path -LiteralPath $manifestPath)){throw 'В одобренной версии нет dimobox-plugin.json.'}
+  $manifest=Get-Content -LiteralPath $manifestPath -Raw|ConvertFrom-Json
+  if($manifest.source -ne $Entry.source -or $manifest.license -ne $Entry.license -or $manifest.version -ne $Entry.version){throw 'Manifest не совпал с данными, одобренными владельцем.'}
+  $review="Плагин: $($Entry.name) v$($Entry.version)`r`nИсходник: $($Entry.source)`r`nЛицензия: $($Entry.license)`r`nЗафиксированный commit: $($Entry.commit)`r`nИИ-анализ: $($Entry.review_report)`r`nОдобрил владелец каталога Dimobox.`r`n`r`nИИ-анализ не гарантирует безопасность. После включения код работает с правами текущей учётной записи. Мод будет установлен выключенным. Продолжить?"
+  if([System.Windows.Forms.MessageBox]::Show($review,'Проверка мода магазина',[System.Windows.Forms.MessageBoxButtons]::YesNo,[System.Windows.Forms.MessageBoxIcon]::Warning) -ne [System.Windows.Forms.DialogResult]::Yes){return}
+  Install-LocalPlugin $source.FullName
+ }finally{Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue;Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue}
 }
 
 function Get-PluginSourceText([string]$Directory){
@@ -518,6 +604,16 @@ $openButton.Add_Click({
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     Start-Process -FilePath $powershell -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$script:ChatGuiScript`" -Model `"$($item.Name)`"" | Out-Null
 })
+$consoleButton.Add_Click({
+    $item = $installedList.SelectedItem
+    if (-not $item) { [System.Windows.Forms.MessageBox]::Show('Сначала выберите установленную модель в списке.', 'Чат в консоли') | Out-Null; return }
+    if (-not (Test-Path -LiteralPath $script:ChatScript)) { [System.Windows.Forms.MessageBox]::Show('Консольный чат не найден. Переустановите приложение.', 'Чат в консоли') | Out-Null; return }
+    try {
+        Ensure-OllamaApi
+        $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        Start-Process -FilePath $powershell -WindowStyle Normal -WorkingDirectory $PSScriptRoot -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -File `"$script:ChatScript`" -Model `"$($item.Name)`"" | Out-Null
+    } catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Не удалось запустить чат') | Out-Null }
+})
 $deleteButton.Add_Click({
     $item = $installedList.SelectedItem
     if (-not $item) { [System.Windows.Forms.MessageBox]::Show('Выберите точную модель или профиль для удаления.', 'Удаление') | Out-Null; return }
@@ -610,6 +706,21 @@ $pluginAnalyzeButton.Add_Click({
   $pluginStatus.Text='Анализ завершён локальной моделью; решение об установке остаётся за тобой.'
  }catch{$pluginStatus.Text='Ошибка анализа: '+$_.Exception.Message}
 })
+$storeRefreshButton.Add_Click({Refresh-PluginStore})
+$script:PluginStoreLoaded=$false
+$tabs.Add_SelectedIndexChanged({if($tabs.SelectedTab -eq $pluginStorePage -and -not $script:PluginStoreLoaded){$script:PluginStoreLoaded=$true;Refresh-PluginStore}})
+$storeList.Add_SelectedIndexChanged({
+ $item=$storeList.SelectedItem
+ if(-not $item){$storeInstallButton.Enabled=$false;return}
+ $entry=$item.Entry
+ $storeDetails.Text="Описание: $($entry.description)`r`nИсточник: $($entry.source)`r`nЛицензия: $($entry.license) | Версия: $($entry.version)`r`nCommit: $($entry.commit)`r`nИИ-проверка: $($entry.ai_model) — $($entry.reviewed_at)`r`nОтчёт проверки: $($entry.review_report)`r`nОдобрил владелец: $($entry.approved_by)"
+ $storeInstallButton.Enabled=$true
+})
+$storeInstallButton.Add_Click({
+ $item=$storeList.SelectedItem;if(-not $item){return}
+ try{Install-StorePlugin $item.Entry}catch{$pluginStatus.Text='Не удалось установить: '+$_.Exception.Message;[System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'Магазин модов',[System.Windows.Forms.MessageBoxButtons]::OK,[System.Windows.Forms.MessageBoxIcon]::Error)|Out-Null}
+})
+$storeSubmitButton.Add_Click({Start-Process 'https://github.com/Dimobox-official/dimobox-ollama-setup/issues/new?template=plugin-submission.yml'})
 $savePermissionsButton.Add_Click({
     if ($folderCheck.Checked -and -not (Test-Path -LiteralPath $folderText.Text -PathType Container)) {
         [System.Windows.Forms.MessageBox]::Show('Сначала выберите существующую папку.', 'Разрешение папки') | Out-Null
@@ -657,8 +768,9 @@ if (Test-Path -LiteralPath $script:SettingsPath) {
     } catch { }
 }
 $themeBox.Add_SelectedIndexChanged({if($themeBox.SelectedItem){Set-ManagerTheme ([string]$themeBox.SelectedItem.Key);Save-ManagerTheme ([string]$themeBox.SelectedItem.Key)}})
+$tabs.Add_SelectedIndexChanged({if($tabs.SelectedTab -eq $permissionsPage){$permissionsPage.AutoScrollPosition=New-Object System.Drawing.Point(0,0)}})
 
-$motionButtons=@($refreshButton,$openButton,$deleteButton,$installButton,$browseFolderButton,$savePermissionsButton,$pluginCloneButton,$pluginInstallButton,$pluginToggleButton,$pluginAnalyzeButton,$pluginRemoveButton)
+$motionButtons=@($refreshButton,$openButton,$consoleButton,$deleteButton,$installButton,$browseFolderButton,$savePermissionsButton,$pluginCloneButton,$pluginInstallButton,$pluginToggleButton,$pluginAnalyzeButton,$pluginRemoveButton,$storeRefreshButton,$storeInstallButton,$storeSubmitButton)
 foreach($motionButton in $motionButtons){Add-ButtonMotion $motionButton}
 $form.Opacity=0
 $fadeTimer=New-Object System.Windows.Forms.Timer;$fadeTimer.Interval=15

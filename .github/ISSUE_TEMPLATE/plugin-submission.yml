@@ -1,0 +1,41 @@
+name: Предложить мод в каталог / Submit a plug-in
+description: Отправить исходный мод владельцу на AI-проверку и рассмотрение
+title: "Предложение мода: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Отправка не означает одобрение. Владелец проверит открытый исходный код с помощью ИИ и вручную до решения о публикации в каталоге.
+  - type: input
+    id: repository
+    attributes:
+      label: Публичный GitHub-репозиторий
+      placeholder: https://github.com/owner/repository
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Точный commit SHA
+      description: 40-символьный commit, который предлагается проверить.
+    validations:
+      required: true
+  - type: input
+    id: license
+    attributes:
+      label: Открытая лицензия
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Что делает мод и какие разрешения ему нужны?
+    validations:
+      required: true
+  - type: checkboxes
+    id: source
+    attributes:
+      label: Подтверждение
+      options:
+        - label: Я понимаю, что владелец может отклонить мод после проверки, а AI-анализ не гарантирует безопасность.
+          required: true
