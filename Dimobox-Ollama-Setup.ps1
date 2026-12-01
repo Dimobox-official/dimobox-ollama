@@ -35,10 +35,11 @@ $script:Models = @(
     [pscustomobject]@{ Tag='gemma4:26b';          Size='16–19 ГБ';     Ram=40; Label='Gemma · большая мультимодальная';   Recommended=$false },
     [pscustomobject]@{ Tag='qwen3.5:35b';         Size='22 ГБ';        Ram=40; Label='Qwen · максимальное качество';      Recommended=$true }
 )
-$script:ChatModel = 'dimobox-assistant'
 $script:LogPath = Join-Path $env:TEMP 'Dimobox-Ollama-Setup.log'
 $script:PhysicalRamGb = [math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
 $script:OllamaExe = $null
+$script:CurrentModelIndex = 0
+$script:TotalModels = 1
 
 function Write-SetupLog([string]$Message) {
     try {
@@ -61,13 +62,16 @@ function Find-Ollama {
 
 function New-OllamaShortcut([string]$Path, [string]$Model, [string]$Description) {
     if (-not $script:OllamaExe) { return }
+    $chatScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat.ps1'
+    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($Path)
-    $shortcut.TargetPath = $script:OllamaExe
-    $shortcut.Arguments = "run $Model"
+    $shortcut.TargetPath = $powershell
+    $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$chatScript`" -Model $Model"
     $shortcut.WorkingDirectory = Split-Path -Parent $script:OllamaExe
     $shortcut.Description = $Description
-    $shortcut.IconLocation = "$($script:OllamaExe),0"
+    $icon = Join-Path $PSScriptRoot 'Dimobox-Ollama.ico'
+    if (Test-Path -LiteralPath $icon) { $shortcut.IconLocation = "$icon,0" } else { $shortcut.IconLocation = "$($script:OllamaExe),0" }
     $shortcut.Save()
 }
 
@@ -75,8 +79,8 @@ function Set-Status([string]$Text) { [void]($script:statusLabel.Text = $Text) }
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Dimobox Ollama Setup'
-$form.Size = New-Object System.Drawing.Size(620, 570)
-$form.MinimumSize = New-Object System.Drawing.Size(620, 570)
+$form.Size = New-Object System.Drawing.Size(620, 735)
+$form.MinimumSize = New-Object System.Drawing.Size(620, 735)
 $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
 $form.BackColor = [System.Drawing.Color]::FromArgb(24, 27, 35)
@@ -90,7 +94,7 @@ $title.Size = New-Object System.Drawing.Size(540, 42)
 $form.Controls.Add($title)
 
 $subtitle = New-Object System.Windows.Forms.Label
-$subtitle.Text = 'Выберите одну модель — мастер подберёт вариант по ОЗУ и загрузит его.'
+$subtitle.Text = 'Отметьте одну или несколько моделей. Они останутся установленными рядом.'
 $subtitle.Location = New-Object System.Drawing.Point(32, 70)
 $subtitle.Size = New-Object System.Drawing.Size(545, 28)
 $subtitle.ForeColor = [System.Drawing.Color]::FromArgb(190, 197, 211)
@@ -104,50 +108,52 @@ $form.Controls.Add($pcInfo)
 
 $modelLabel = New-Object System.Windows.Forms.Label
 $modelLabel.Text = 'Модель (совет зависит от объёма ОЗУ):'
-$modelLabel.Location = New-Object System.Drawing.Point(32, 157)
+$modelLabel.Text = 'Модели (подбор зависит от объёма ОЗУ):'
+$modelLabel.Location = New-Object System.Drawing.Point(32, 151)
 $modelLabel.Size = New-Object System.Drawing.Size(540, 25)
 $form.Controls.Add($modelLabel)
 
-$modelBox = New-Object System.Windows.Forms.ComboBox
-$modelBox.DropDownStyle = 'DropDownList'
-$modelBox.DropDownWidth = 780
-$modelBox.Location = New-Object System.Drawing.Point(32, 187)
-$modelBox.Size = New-Object System.Drawing.Size(540, 32)
-$modelBox.BackColor = [System.Drawing.Color]::FromArgb(38, 43, 54)
-$modelBox.ForeColor = [System.Drawing.Color]::White
+$modelList = New-Object System.Windows.Forms.CheckedListBox
+$modelList.CheckOnClick = $true
+$modelList.IntegralHeight = $false
+$modelList.HorizontalScrollbar = $true
+$modelList.Location = New-Object System.Drawing.Point(32, 181)
+$modelList.Size = New-Object System.Drawing.Size(540, 215)
+$modelList.BackColor = [System.Drawing.Color]::FromArgb(38, 43, 54)
+$modelList.ForeColor = [System.Drawing.Color]::White
 foreach ($model in $script:Models) {
-    [void]$modelBox.Items.Add("$($model.Tag)  ·  $($model.Size)  ·  $($model.Label)  ·  ОЗУ $($model.Ram)+ ГБ")
+    [void]$modelList.Items.Add("$($model.Tag)  |  $($model.Size)  |  $($model.Label)  |  ОЗУ $($model.Ram)+ ГБ")
 }
 $recommended = 0
 for ($i = 0; $i -lt $script:Models.Count; $i++) {
     if ($script:PhysicalRamGb -ge $script:Models[$i].Ram -and $script:Models[$i].Recommended) { $recommended = $i }
 }
-$modelBox.SelectedIndex = $recommended
-$form.Controls.Add($modelBox)
+$modelList.SetItemChecked($recommended, $true)
+$form.Controls.Add($modelList)
 
 $desktopCheck = New-Object System.Windows.Forms.CheckBox
 $desktopCheck.Text = 'Создать ярлык на рабочем столе'
 $desktopCheck.Checked = $true
-$desktopCheck.Location = New-Object System.Drawing.Point(34, 240)
+$desktopCheck.Location = New-Object System.Drawing.Point(34, 408)
 $desktopCheck.Size = New-Object System.Drawing.Size(285, 28)
 $form.Controls.Add($desktopCheck)
 
 $startCheck = New-Object System.Windows.Forms.CheckBox
 $startCheck.Text = 'Добавить ярлык в меню «Пуск»'
 $startCheck.Checked = $true
-$startCheck.Location = New-Object System.Drawing.Point(34, 273)
+$startCheck.Location = New-Object System.Drawing.Point(34, 441)
 $startCheck.Size = New-Object System.Drawing.Size(320, 28)
 $form.Controls.Add($startCheck)
 
 $taskbarCheck = New-Object System.Windows.Forms.CheckBox
 $taskbarCheck.Text = 'Открыть папку ярлыка для закрепления на панели задач'
 $taskbarCheck.Checked = $false
-$taskbarCheck.Location = New-Object System.Drawing.Point(34, 306)
+$taskbarCheck.Location = New-Object System.Drawing.Point(34, 474)
 $taskbarCheck.Size = New-Object System.Drawing.Size(510, 28)
 $form.Controls.Add($taskbarCheck)
 
 $progress = New-Object System.Windows.Forms.ProgressBar
-$progress.Location = New-Object System.Drawing.Point(32, 367)
+$progress.Location = New-Object System.Drawing.Point(32, 526)
 $progress.Size = New-Object System.Drawing.Size(540, 20)
 $progress.Style = 'Continuous'
 $progress.Minimum = 0
@@ -157,14 +163,14 @@ $script:progress = $progress
 
 $script:statusLabel = New-Object System.Windows.Forms.Label
 $script:statusLabel.Text = 'Готово к установке.'
-$script:statusLabel.Location = New-Object System.Drawing.Point(32, 395)
-$script:statusLabel.Size = New-Object System.Drawing.Size(540, 26)
+$script:statusLabel.Location = New-Object System.Drawing.Point(32, 554)
+$script:statusLabel.Size = New-Object System.Drawing.Size(540, 44)
 $script:statusLabel.ForeColor = [System.Drawing.Color]::FromArgb(190, 197, 211)
 $form.Controls.Add($script:statusLabel)
 
 $installButton = New-Object System.Windows.Forms.Button
 $installButton.Text = 'Установить'
-$installButton.Location = New-Object System.Drawing.Point(415, 442)
+$installButton.Location = New-Object System.Drawing.Point(415, 610)
 $installButton.Size = New-Object System.Drawing.Size(157, 42)
 $installButton.FlatStyle = 'Flat'
 $installButton.BackColor = [System.Drawing.Color]::FromArgb(116, 87, 255)
@@ -175,7 +181,7 @@ $credits = New-Object System.Windows.Forms.LinkLabel
 $credits.Text = 'Автор скрипта: Dimobox  ·  Telegram  ·  YouTube  ·  Boosty'
 $credits.LinkColor = [System.Drawing.Color]::FromArgb(159, 146, 255)
 $credits.ActiveLinkColor = [System.Drawing.Color]::White
-$credits.Location = New-Object System.Drawing.Point(32, 501)
+$credits.Location = New-Object System.Drawing.Point(32, 670)
 $credits.Size = New-Object System.Drawing.Size(545, 24)
 $form.Controls.Add($credits)
 $credits.Add_LinkClicked({
@@ -185,7 +191,11 @@ $credits.Add_LinkClicked({
 })
 
 function Update-InstallProgress([int]$Value, [string]$Text) {
-    $script:progress.Value = [math]::Max($script:progress.Minimum, [math]::Min($script:progress.Maximum, $Value))
+    $displayValue = $Value
+    if ($script:TotalModels -gt 1) {
+        $displayValue = [math]::Floor(100 * (($script:CurrentModelIndex + ($Value / 100.0)) / $script:TotalModels))
+    }
+    $script:progress.Value = [math]::Max($script:progress.Minimum, [math]::Min($script:progress.Maximum, $displayValue))
     Set-Status $Text
     [System.Windows.Forms.Application]::DoEvents()
 }
@@ -292,7 +302,7 @@ function Install-SelectedModel([object]$model) {
         Write-SetupLog "Ollama API is ready. Pulling $($model.Tag)."
         Update-InstallProgress 32 "Скачиваю модель $($model.Tag)…"
         $http = New-Object System.Net.Http.HttpClient
-        $body = ConvertTo-Json -Compress @{ name = $model.Tag; stream = $true }
+        $body = ConvertTo-Json -Compress @{ model = $model.Tag; name = $model.Tag; stream = $true }
         $content = New-Object System.Net.Http.StringContent($body, [System.Text.Encoding]::UTF8, 'application/json')
         $pullRequest = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, 'http://127.0.0.1:11434/api/pull')
         $pullRequest.Content = $content
@@ -322,65 +332,104 @@ function Install-SelectedModel([object]$model) {
         } finally { $pullRequest.Dispose(); $http.Dispose() }
         Write-SetupLog "Model pull completed: $($model.Tag)."
     }
-    Write-SetupLog "Creating chat profile $script:ChatModel from $($model.Tag)."
+    Write-SetupLog "Creating chat profile $($model.Profile) from $($model.Tag)."
     Update-InstallProgress 99 'Настраиваю мультиязычный чат…'
-    $modelfile = Join-Path $env:TEMP 'DimoboxAssistant.Modelfile'
+    $modelfile = Join-Path $env:TEMP "Dimobox-$($model.Profile).Modelfile"
     $modelDefinition = @"
 FROM $($model.Tag)
-SYSTEM """You are a helpful multilingual assistant. Understand the user's message and reply in the same language unless they ask for another language. Be clear, accurate, and concise. If the language is unclear, ask a short clarifying question."""
+SYSTEM """You are a helpful multilingual assistant. Reply in the user's language. Be direct, clear, and concise. Do not output private reasoning, long internal monologues, or emojis. For a greeting, greet briefly."""
 "@
     [System.IO.File]::WriteAllText($modelfile, $modelDefinition, (New-Object System.Text.UTF8Encoding($false)))
     try {
-        $create = Start-Process -FilePath $exe -ArgumentList @('create', $script:ChatModel, '-f', "`"$modelfile`"") -PassThru -NoNewWindow
+        $create = Start-Process -FilePath $exe -ArgumentList @('create', $model.Profile, '-f', "`"$modelfile`"") -PassThru -NoNewWindow
         $createExitCode = Wait-ForSetupProcess $create 'Настраиваю мультиязычный чат…'
-        if (-not (Test-OllamaChatProfile $script:ChatModel $model.Tag)) {
+        if (-not (Test-OllamaChatProfile $model.Profile $model.Tag)) {
             throw "Не удалось подтвердить профиль чата на модели $($model.Tag) (код процесса: $createExitCode). Проверьте свободное место и журнал установки."
         }
         Write-SetupLog "Ollama create process exit code: $createExitCode; profile and base model verified through the local API."
     } finally { Remove-Item -LiteralPath $modelfile -Force -ErrorAction SilentlyContinue }
-    Write-SetupLog "Chat profile created: $script:ChatModel."
-    return [pscustomobject]@{ Tag=$model.Tag; ChatModel=$script:ChatModel }
+    Write-SetupLog "Chat profile created: $($model.Profile)."
+    return [pscustomobject]@{ Tag=$model.Tag; ChatModel=$model.Profile }
 }
 
-function Complete-Installation([object]$Result) {
+function Complete-Installation([object[]]$Results) {
     $script:progress.Value = 100
-    Set-Status "Готово. Чат настроен на $($Result.ChatModel)."
+    $firstResult = $Results[0]
+    Set-Status "Готово. Подготовлено моделей: $($Results.Count)."
     $desktop = [Environment]::GetFolderPath('Desktop')
     $programs = [Environment]::GetFolderPath('Programs')
-    $shortcutName = 'Dimobox Ollama.lnk'
-    if ($desktopCheck.Checked) { New-OllamaShortcut (Join-Path $desktop $shortcutName) $Result.ChatModel 'Открыть мультиязычный чат Ollama' }
-    if ($startCheck.Checked) {
-        $folder = Join-Path $programs 'Dimobox Ollama'
-        New-Item -ItemType Directory -Path $folder -Force | Out-Null
-        New-OllamaShortcut (Join-Path $folder $shortcutName) $Result.ChatModel 'Открыть мультиязычный чат Ollama'
+    $firstShortcut = $null
+    $index = 0
+    foreach ($result in $Results) {
+        $shortcutName = if ($index -eq 0) { 'Dimobox Ollama.lnk' } else { "Dimobox Ollama - $($result.Tag.Replace(':','-')).lnk" }
+        $description = "Открыть чат $($result.Tag)"
+        if ($desktopCheck.Checked) {
+            $desktopPath = Join-Path $desktop $shortcutName
+            New-OllamaShortcut $desktopPath $result.ChatModel $description
+            if ($index -eq 0) { $firstShortcut = $desktopPath }
+        }
+        if ($startCheck.Checked) {
+            $folder = Join-Path $programs 'Dimobox Ollama'
+            New-Item -ItemType Directory -Path $folder -Force | Out-Null
+            $startPath = Join-Path $folder $shortcutName
+            New-OllamaShortcut $startPath $result.ChatModel $description
+            if ($index -eq 0) { $firstShortcut = $startPath }
+        }
+        $index++
     }
     if ($taskbarCheck.Checked) {
-        $path = if ($startCheck.Checked) { Join-Path (Join-Path $programs 'Dimobox Ollama') $shortcutName } else { Join-Path $desktop $shortcutName }
-        if (-not (Test-Path -LiteralPath $path)) {
+        $path = $firstShortcut
+        if ([string]::IsNullOrWhiteSpace([string]$path) -or -not (Test-Path -LiteralPath $path)) {
             $taskbarFolder = Join-Path $programs 'Dimobox Ollama'
             New-Item -ItemType Directory -Path $taskbarFolder -Force | Out-Null
-            $path = Join-Path $taskbarFolder $shortcutName
-            New-OllamaShortcut $path $Result.ChatModel 'Открыть мультиязычный чат Ollama'
+            $path = Join-Path $taskbarFolder 'Dimobox Ollama.lnk'
+            New-OllamaShortcut $path $firstResult.ChatModel 'Открыть мультиязычный чат Ollama'
         }
         if (Test-Path -LiteralPath $path) {
             Start-Process explorer.exe -ArgumentList "/select,`"$path`""
             [System.Windows.Forms.MessageBox]::Show('Ярлык выделен в Проводнике. Щёлкните по нему правой кнопкой и выберите «Закрепить на панели задач» (если этот пункт доступен в вашей версии Windows).', 'Закрепление ярлыка') | Out-Null
         }
     }
-    Set-Status "Готово. Открываю мультиязычный чат $($Result.ChatModel)…"
-    $null = Start-Process -FilePath $script:OllamaExe -ArgumentList "run $($Result.ChatModel)"
+    Set-Status "Готово. Открываю чат на модели $($firstResult.Tag)…"
+    $chatScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat.ps1'
+    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if (Test-Path -LiteralPath $chatScript) {
+        $null = Start-Process -FilePath $powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$chatScript`" -Model $($firstResult.ChatModel)"
+    } else {
+        $null = Start-Process -FilePath $script:OllamaExe -ArgumentList "run $($firstResult.ChatModel) --think=false --hidethinking"
+    }
 }
 
 $installButton.Add_Click({
-    $selected = $script:Models[$modelBox.SelectedIndex]
+    $selectedModels = @(
+        foreach ($index in $modelList.CheckedIndices) {
+            $model = $script:Models[[int]$index]
+            $profile = 'dimobox-' + ($model.Tag.ToLowerInvariant() -replace '[^a-z0-9._-]', '-')
+            $model | Add-Member -NotePropertyName Profile -NotePropertyValue $profile -Force
+            $model
+        }
+    )
+    if ($selectedModels.Count -eq 0) {
+        [System.Windows.Forms.MessageBox]::Show('Отметьте хотя бы одну модель.', 'Выбор модели') | Out-Null
+        return
+    }
     try { [System.IO.File]::WriteAllText($script:LogPath, "Dimobox Ollama Setup`r`n", (New-Object System.Text.UTF8Encoding($false))) } catch { }
     $installButton.Enabled = $false
     $progress.Value = 0
-    Set-Status "Подготовка загрузки модели $($selected.Tag)…"
+    $script:TotalModels = $selectedModels.Count
+    $script:CurrentModelIndex = 0
+    Set-Status "Подготовка моделей: $($selectedModels.Count)…"
     [System.Windows.Forms.Application]::DoEvents()
     try {
-        $result = Install-SelectedModel $selected
-        Complete-Installation $result
+        $results = New-Object System.Collections.Generic.List[object]
+        for ($index = 0; $index -lt $selectedModels.Count; $index++) {
+            $script:CurrentModelIndex = $index
+            $model = $selectedModels[$index]
+            Set-Status "Модель $($index + 1) из $($selectedModels.Count): $($model.Tag)"
+            [System.Windows.Forms.Application]::DoEvents()
+            $results.Add((Install-SelectedModel $model))
+        }
+        Complete-Installation $results.ToArray()
         Write-SetupLog 'Setup completed successfully.'
     } catch {
         $exception = $_.Exception

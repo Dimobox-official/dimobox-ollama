@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="Dimobox Ollama Setup" Language="1049" Version="1.0.8" Manufacturer="Dimobox" UpgradeCode="1137BBE4-196E-49F5-B9D9-97C9F54EA3D8">
+  <Product Id="*" Name="Dimobox Ollama Setup" Language="1049" Version="1.0.9" Manufacturer="Dimobox" UpgradeCode="1137BBE4-196E-49F5-B9D9-97C9F54EA3D8">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" />
     <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия Dimobox Ollama Setup." />
     <MediaTemplate EmbedCab="yes" />
 
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Запустить мастер Ollama после установки" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="ARPPRODUCTICON" Value="DimoboxIcon" />
     <Property Id="WixShellExecTarget" Value="[#SetupLauncher]" />
+    <Icon Id="DimoboxIcon" SourceFile="Dimobox-Ollama.ico" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
@@ -20,6 +22,7 @@
 
     <Feature Id="MainFeature" Title="Dimobox Ollama Setup" Level="1">
       <ComponentRef Id="SetupFiles" />
+      <ComponentRef Id="ManagerFiles" />
     </Feature>
 
     <UI>
@@ -37,10 +40,19 @@
         <File Id="SetupScript" Source="Dimobox-Ollama-Setup.ps1" />
         <File Id="SetupLauncher" Source="Запустить-установщик.bat" />
         <File Id="ReadmeFile" Source="README.md" />
-        <Shortcut Id="SetupShortcut" Directory="ApplicationProgramsFolder" Name="Dimobox Ollama Setup" Target="[#SetupLauncher]" WorkingDirectory="INSTALLFOLDER" />
+        <Shortcut Id="SetupShortcut" Directory="ApplicationProgramsFolder" Name="Dimobox Ollama Setup" Target="[#SetupLauncher]" WorkingDirectory="INSTALLFOLDER" Icon="DimoboxIcon" IconIndex="0" />
         <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
         <RemoveFolder Id="RemoveProgramMenuFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
         <RegistryValue Root="HKCU" Key="Software\Dimobox\OllamaSetup" Name="setupfiles" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="ManagerFiles" Guid="3A985AD3-709A-4510-AB31-2AD593D523A9">
+        <File Id="ChatScript" Source="Dimobox-Ollama-Chat.ps1" />
+        <File Id="ManagerScript" Source="Dimobox-Ollama-Manager.ps1" />
+        <File Id="ManagerLauncher" Source="Запустить-менеджер.bat" />
+        <File Id="ProductIcon" Source="Dimobox-Ollama.ico" />
+        <File Id="ProductIconSvg" Source="Dimobox-Oolama-Manager.svg" />
+        <Shortcut Id="ManagerShortcut" Directory="ApplicationProgramsFolder" Name="Dimobox Oolama Manager" Target="[#ManagerLauncher]" WorkingDirectory="INSTALLFOLDER" Icon="DimoboxIcon" IconIndex="0" />
+        <RegistryValue Root="HKCU" Key="Software\Dimobox\OllamaSetup" Name="managerfiles" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>
   </Fragment>
