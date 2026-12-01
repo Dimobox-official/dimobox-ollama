@@ -264,7 +264,7 @@ function Show-FirstUserMessage {
 }
 function Repair-SessionText([string]$Text){
  $current=$Text;if(-not $current){return $current}
- $cp1251=[System.Text.Encoding]::GetEncoding(1251,[System.Text.EncoderFallback]::ExceptionFallback,[System.DecoderFallback]::ExceptionFallback)
+ $cp1251=[System.Text.Encoding]::GetEncoding(1251,[System.Text.EncoderFallback]::ExceptionFallback,[System.Text.DecoderFallback]::ExceptionFallback)
  $strictUtf8=New-Object System.Text.UTF8Encoding($false,$true)
  for($pass=0;$pass -lt 12;$pass++){
   if($current -notmatch '(?:Р[\x80-\xFFА-Яа-яЁё]|С[\x80-\xFFА-Яа-яЁё])'){break}
@@ -391,7 +391,7 @@ function Get-ExternalBytes([string]$Url,[long]$MaximumBytes){
   $hostName=$uri.DnsSafeHost.ToLowerInvariant();if($hostName -in @('localhost','localhost.localdomain') -or $hostName.EndsWith('.local')){throw 'Локальные адреса заблокированы.'}
   try{$ipLiteral=$null;if([System.Net.IPAddress]::TryParse($hostName,[ref]$ipLiteral)){$addresses=@($ipLiteral)}else{$addresses=@([System.Net.Dns]::GetHostAddresses($hostName))}}catch{throw 'Не удалось проверить адрес сайта.'}
   foreach($ip in $addresses){if($ip.IsIPv4MappedToIPv6){$ip=$ip.MapToIPv4()};$bytes=$ip.GetAddressBytes();$blocked=$ip.IsLoopback -or $ip.IsIPv6LinkLocal -or $ip.IsIPv6SiteLocal -or $ip.IsIPv6Multicast;if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6){$blocked=$blocked -or (($bytes[0] -band 0xfe) -eq 0xfc)};if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork){$blocked=$blocked -or $bytes[0] -eq 0 -or $bytes[0] -eq 10 -or $bytes[0] -eq 127 -or $bytes[0] -ge 224 -or ($bytes[0] -eq 169 -and $bytes[1] -eq 254) -or ($bytes[0] -eq 172 -and $bytes[1] -ge 16 -and $bytes[1] -le 31) -or ($bytes[0] -eq 192 -and $bytes[1] -eq 168) -or ($bytes[0] -eq 100 -and $bytes[1] -ge 64 -and $bytes[1] -le 127)};if($blocked){throw 'Локальные и частные IP-адреса заблокированы.'}}
-  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.18');$response=$null
+  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.19');$response=$null
   try{$response=$client.SendAsync($request,[System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult();$code=[int]$response.StatusCode
    if($code -in @(301,302,303,307,308)){if($hop -ge 5 -or -not $response.Headers.Location){throw 'Слишком много перенаправлений.'};$next=$response.Headers.Location;if(-not $next.IsAbsoluteUri){$next=[Uri]::new($uri,$next)};$currentUrl=$next.AbsoluteUri;continue}
    $null=$response.EnsureSuccessStatusCode();if($response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -gt $MaximumBytes){throw 'Ответ сайта превышает установленный лимит размера.'}
@@ -579,7 +579,7 @@ $script:DetachMenu=New-Object System.Windows.Forms.ContextMenuStrip
 $detachButton.Add_Click({
  if($script:Attached.Count -eq 0){return}
  $script:DetachMenu.Items.Clear()
- for($fileIndex=0;$fileIndex -lt $script:Attached.Count;$fileIndex++){$indexToRemove=$fileIndex;$fileName=Split-Path -Leaf $script:Attached[$fileIndex];$menuItem=$script:DetachMenu.Items.Add("Открепить: $fileName");$menuItem.Add_Click({if($indexToRemove -lt $script:Attached.Count){$script:Attached.RemoveAt($indexToRemove);Update-AttachedLabel;$status.Text='Файл откреплён'};$script:DetachMenu.Close()}.GetNewClosure())}
+ for($fileIndex=0;$fileIndex -lt $script:Attached.Count;$fileIndex++){$pathToRemove=[string]$script:Attached[$fileIndex];$fileName=Split-Path -Leaf $pathToRemove;$menuItem=$script:DetachMenu.Items.Add("Открепить: $fileName");$removeHandler={if($script:Attached.Remove($pathToRemove)){Update-AttachedLabel;$status.Text='Файл откреплён'};$script:DetachMenu.Close()}.GetNewClosure();$menuItem.Add_Click($removeHandler)}
  if($script:Attached.Count -gt 1){[void]$script:DetachMenu.Items.Add('-');$removeAll=$script:DetachMenu.Items.Add('Открепить все файлы');$removeAll.Add_Click({$script:Attached.Clear();Update-AttachedLabel;$status.Text='Все файлы откреплены';$script:DetachMenu.Close()})}
  $script:DetachMenu.Show($detachButton,(New-Object System.Drawing.Point(0,$detachButton.Height)))
 })
