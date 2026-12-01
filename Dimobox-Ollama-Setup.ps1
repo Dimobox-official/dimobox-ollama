@@ -15,11 +15,24 @@ Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $script:Models = @(
-    [pscustomobject]@{ Tag='qwen3.5:0.8b'; Size='около 1,3 ГБ'; Ram=6;  Label='Компактная — для ПК с 8 ГБ ОЗУ' },
-    [pscustomobject]@{ Tag='qwen3.5:2b';   Size='около 3,1 ГБ'; Ram=8;  Label='Лёгкая — для ПК с 8–12 ГБ ОЗУ' },
-    [pscustomobject]@{ Tag='qwen3.5:4b';   Size='около 4 ГБ';   Ram=12; Label='Сбалансированная — для ПК с 16 ГБ ОЗУ' },
-    [pscustomobject]@{ Tag='qwen3.5:9b';   Size='около 7,6 ГБ'; Ram=20; Label='Продвинутая — для ПК с 24 ГБ ОЗУ' },
-    [pscustomobject]@{ Tag='qwen3.5:27b';  Size='около 20 ГБ';  Ram=32; Label='Большая — для ПК с 32+ ГБ ОЗУ' }
+    [pscustomobject]@{ Tag='qwen3.5:0.8b';       Size='1,3 ГБ';       Ram=6;  Label='Qwen · быстрый общий чат';          Recommended=$true },
+    [pscustomobject]@{ Tag='deepseek-r1:1.5b';    Size='1,1 ГБ';       Ram=6;  Label='DeepSeek · рассуждения, distill';   Recommended=$false },
+    [pscustomobject]@{ Tag='qwen3.5:2b';          Size='3,1 ГБ';       Ram=8;  Label='Qwen · общий чат';                  Recommended=$true },
+    [pscustomobject]@{ Tag='gemma4:e2b';          Size='4,6–7,5 ГБ';   Ram=12; Label='Gemma · лёгкая, изображения';       Recommended=$false },
+    [pscustomobject]@{ Tag='qwen3.5:4b';          Size='4 ГБ';         Ram=12; Label='Qwen · общий чат и изображения';    Recommended=$true },
+    [pscustomobject]@{ Tag='deepseek-r1:7b';      Size='4,7 ГБ';       Ram=12; Label='DeepSeek · рассуждения, distill';   Recommended=$false },
+    [pscustomobject]@{ Tag='deepseek-r1:8b';      Size='5,2 ГБ';       Ram=16; Label='DeepSeek · рассуждения, distill';   Recommended=$false },
+    [pscustomobject]@{ Tag='gemma4:e4b';          Size='6,6–9,5 ГБ';   Ram=16; Label='Gemma · текст и изображения';       Recommended=$false },
+    [pscustomobject]@{ Tag='qwen3.5:9b';          Size='7,6 ГБ';       Ram=20; Label='Qwen · усиленный общий чат';        Recommended=$true },
+    [pscustomobject]@{ Tag='phi4:14b';            Size='9,1 ГБ';       Ram=20; Label='Microsoft Phi · анализ';            Recommended=$false },
+    [pscustomobject]@{ Tag='gemma4:12b';          Size='8 ГБ';         Ram=24; Label='Gemma · общий чат и изображения';    Recommended=$false },
+    [pscustomobject]@{ Tag='deepseek-r1:14b';     Size='9 ГБ';         Ram=24; Label='DeepSeek · рассуждения, distill';   Recommended=$false },
+    [pscustomobject]@{ Tag='gpt-oss:20b';         Size='14 ГБ';        Ram=32; Label='OpenAI · открытые веса, reasoning'; Recommended=$false },
+    [pscustomobject]@{ Tag='mistral-small3.2:24b';Size='15 ГБ';        Ram=32; Label='Mistral · общий чат, изображения';   Recommended=$false },
+    [pscustomobject]@{ Tag='qwen3-coder:30b';     Size='19 ГБ';        Ram=32; Label='Qwen · программирование';           Recommended=$false },
+    [pscustomobject]@{ Tag='qwen3.5:27b';         Size='20 ГБ';        Ram=32; Label='Qwen · большой общий чат';          Recommended=$true },
+    [pscustomobject]@{ Tag='gemma4:26b';          Size='16–19 ГБ';     Ram=40; Label='Gemma · большая мультимодальная';   Recommended=$false },
+    [pscustomobject]@{ Tag='qwen3.5:35b';         Size='22 ГБ';        Ram=40; Label='Qwen · максимальное качество';      Recommended=$true }
 )
 $script:ChatModel = 'dimobox-assistant'
 $script:PhysicalRamGb = [math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
@@ -68,7 +81,7 @@ $title.Size = New-Object System.Drawing.Size(540, 42)
 $form.Controls.Add($title)
 
 $subtitle = New-Object System.Windows.Forms.Label
-$subtitle.Text = 'Подберём модель под ваш компьютер и загрузим её автоматически.'
+$subtitle.Text = 'Выберите одну модель — мастер подберёт вариант по ОЗУ и загрузит его.'
 $subtitle.Location = New-Object System.Drawing.Point(32, 70)
 $subtitle.Size = New-Object System.Drawing.Size(545, 28)
 $subtitle.ForeColor = [System.Drawing.Color]::FromArgb(190, 197, 211)
@@ -88,16 +101,17 @@ $form.Controls.Add($modelLabel)
 
 $modelBox = New-Object System.Windows.Forms.ComboBox
 $modelBox.DropDownStyle = 'DropDownList'
+$modelBox.DropDownWidth = 780
 $modelBox.Location = New-Object System.Drawing.Point(32, 187)
 $modelBox.Size = New-Object System.Drawing.Size(540, 32)
 $modelBox.BackColor = [System.Drawing.Color]::FromArgb(38, 43, 54)
 $modelBox.ForeColor = [System.Drawing.Color]::White
 foreach ($model in $script:Models) {
-    [void]$modelBox.Items.Add("$($model.Tag)  ·  $($model.Size)  ·  $($model.Label)")
+    [void]$modelBox.Items.Add("$($model.Tag)  ·  $($model.Size)  ·  $($model.Label)  ·  ОЗУ $($model.Ram)+ ГБ")
 }
 $recommended = 0
 for ($i = 0; $i -lt $script:Models.Count; $i++) {
-    if ($script:PhysicalRamGb -ge $script:Models[$i].Ram) { $recommended = $i }
+    if ($script:PhysicalRamGb -ge $script:Models[$i].Ram -and $script:Models[$i].Recommended) { $recommended = $i }
 }
 $modelBox.SelectedIndex = $recommended
 $form.Controls.Add($modelBox)
