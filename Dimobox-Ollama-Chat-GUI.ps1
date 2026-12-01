@@ -42,7 +42,7 @@ $script:PluginApi=$null
 New-Item -ItemType Directory -Path $script:DataRoot -Force | Out-Null
 
 $form=New-Object System.Windows.Forms.Form
-$form.Text='Dimobox Oolama Manager — Чат'
+$form.Text='Dimobox Ollama Manager — Чат'
 $form.Size=New-Object System.Drawing.Size(1100,760)
 $form.MinimumSize=New-Object System.Drawing.Size(900,600)
 $form.StartPosition='CenterScreen'
@@ -71,7 +71,7 @@ $sidebar.BackColor=[System.Drawing.Color]::FromArgb(30,31,34)
 $main.BackColor=[System.Drawing.Color]::FromArgb(24,25,28)
 
 $brand=New-Object System.Windows.Forms.Label
-$brand.Text='Dimobox Oolama';$brand.Font=New-Object System.Drawing.Font('Segoe UI Semibold',14)
+$brand.Text='Dimobox Ollama';$brand.Font=New-Object System.Drawing.Font('Segoe UI Semibold',14)
 $brand.Location=New-Object System.Drawing.Point(16,14);$brand.Size=New-Object System.Drawing.Size(210,30)
 $sidebar.Controls.Add($brand)
 $newButton=New-Object System.Windows.Forms.Button
@@ -299,7 +299,7 @@ function Get-ExternalBytes([string]$Url,[long]$MaximumBytes){
   $hostName=$uri.DnsSafeHost.ToLowerInvariant();if($hostName -in @('localhost','localhost.localdomain') -or $hostName.EndsWith('.local')){throw 'Локальные адреса заблокированы.'}
   try{$ipLiteral=$null;if([System.Net.IPAddress]::TryParse($hostName,[ref]$ipLiteral)){$addresses=@($ipLiteral)}else{$addresses=@([System.Net.Dns]::GetHostAddresses($hostName))}}catch{throw 'Не удалось проверить адрес сайта.'}
   foreach($ip in $addresses){if($ip.IsIPv4MappedToIPv6){$ip=$ip.MapToIPv4()};$bytes=$ip.GetAddressBytes();$blocked=$ip.IsLoopback -or $ip.IsIPv6LinkLocal -or $ip.IsIPv6SiteLocal -or $ip.IsIPv6Multicast;if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6){$blocked=$blocked -or (($bytes[0] -band 0xfe) -eq 0xfc)};if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork){$blocked=$blocked -or $bytes[0] -eq 0 -or $bytes[0] -eq 10 -or $bytes[0] -eq 127 -or $bytes[0] -ge 224 -or ($bytes[0] -eq 169 -and $bytes[1] -eq 254) -or ($bytes[0] -eq 172 -and $bytes[1] -ge 16 -and $bytes[1] -le 31) -or ($bytes[0] -eq 192 -and $bytes[1] -eq 168) -or ($bytes[0] -eq 100 -and $bytes[1] -ge 64 -and $bytes[1] -le 127)};if($blocked){throw 'Локальные и частные IP-адреса заблокированы.'}}
-  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOolama/1.0.11');$response=$null
+  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.13');$response=$null
   try{$response=$client.SendAsync($request,[System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult();$code=[int]$response.StatusCode
    if($code -in @(301,302,303,307,308)){if($hop -ge 5 -or -not $response.Headers.Location){throw 'Слишком много перенаправлений.'};$next=$response.Headers.Location;if(-not $next.IsAbsoluteUri){$next=[Uri]::new($uri,$next)};$currentUrl=$next.AbsoluteUri;continue}
    $null=$response.EnsureSuccessStatusCode();if($response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -gt $MaximumBytes){throw 'Ответ сайта превышает установленный лимит размера.'}

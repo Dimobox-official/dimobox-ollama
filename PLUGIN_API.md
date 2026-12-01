@@ -1,4 +1,4 @@
-# Dimobox Oolama Manager — пользовательские моды / User mods
+# Dimobox Ollama Manager — пользовательские моды / User mods
 
 ## Русский
 

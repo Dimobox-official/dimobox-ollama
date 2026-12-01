@@ -376,7 +376,7 @@ function Complete-Installation([object[]]$Results) {
     $firstShortcut = $null
     $index = 0
     foreach ($result in @($firstResult)) {
-        $shortcutName = 'Dimobox Oolama Manager.lnk'
+        $shortcutName = 'Dimobox Ollama Manager.lnk'
         $description = 'Открыть графический чат и менеджер моделей'
         if ($desktopCheck.Checked) {
             $desktopPath = Join-Path $desktop $shortcutName

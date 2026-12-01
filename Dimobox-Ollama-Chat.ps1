@@ -108,7 +108,7 @@ try {
             Write-Host '  /help или /?  — показать эти подсказки'
             Write-Host '  /clear        — очистить историю диалога'
             Write-Host '  /url <ссылка> — открыть HTTPS-страницу, если это разрешено в менеджере'
-            Write-Host '  /manager      — открыть Dimobox Oolama Manager'
+            Write-Host '  /manager      — открыть Dimobox Ollama Manager'
             Write-Host '  /exit         — закрыть чат'
             continue
         }

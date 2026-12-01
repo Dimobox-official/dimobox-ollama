@@ -31,7 +31,7 @@ $script:ChatScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat.ps1'
 $script:ChatGuiScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat-GUI.ps1'
 $script:SettingsPath = Join-Path $env:LOCALAPPDATA 'Dimobox Ollama\settings.json'
 $script:PluginRoot = Join-Path $env:LOCALAPPDATA 'Dimobox Ollama\plugins'
-$script:PluginCatalogUri = 'https://raw.githubusercontent.com/Dimobox-official/dimobox-ollama-setup/main/plugins/index.json'
+$script:PluginCatalogUri = 'https://raw.githubusercontent.com/Dimobox-official/dimobox-ollama/main/plugins/index.json'
 $script:PluginCatalog = @()
 $script:Themes = @(
  [pscustomobject]@{Key='dark';Name='Тёмная';Base='#18191C';Side='#1E1F22';Surface='#2A2B2F';Input='#303136';Text='#EBEBEE';Muted='#A0A2AA';Accent='#426EDC'},
@@ -67,7 +67,7 @@ $script:Catalog = @(
 )
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'Dimobox Oolama Manager'
+$form.Text = 'Dimobox Ollama Manager'
 $form.Size = New-Object System.Drawing.Size(1020, 680)
 $form.MinimumSize = New-Object System.Drawing.Size(980, 660)
 $form.StartPosition = 'CenterScreen'
@@ -80,7 +80,7 @@ $iconPath = Join-Path $PSScriptRoot 'Dimobox-Ollama.ico'
 if (Test-Path -LiteralPath $iconPath) { $form.Icon = [System.Drawing.Icon]::ExtractAssociatedIcon($iconPath) }
 
 $title = New-Object System.Windows.Forms.Label
-$title.Text = 'Dimobox Oolama Manager'
+$title.Text = 'Dimobox Ollama Manager'
 $title.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 20)
 $title.Location = New-Object System.Drawing.Point(24, 14)
 $title.Size = New-Object System.Drawing.Size(460, 38)
@@ -181,6 +181,29 @@ $deleteButton.Text = 'Удалить модель'
 $deleteButton.Location = New-Object System.Drawing.Point(666, 358)
 $deleteButton.Size = New-Object System.Drawing.Size(170, 36)
 $installedPage.Controls.Add($deleteButton)
+
+# Keep the model list in a flexible middle row and launch actions in a fixed
+# bottom row. This avoids the list covering the buttons on high-DPI displays.
+$installedPage.SuspendLayout()
+foreach($control in @($installedLabel,$installedList,$refreshButton,$openButton,$consoleButton,$deleteButton)){$installedPage.Controls.Remove($control)}
+$installedLayout=New-Object System.Windows.Forms.TableLayoutPanel
+$installedLayout.Dock='Fill'
+$installedLayout.ColumnCount=1
+$installedLayout.RowCount=3
+$installedLayout.Padding=New-Object System.Windows.Forms.Padding(8)
+[void]$installedLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,38)))
+[void]$installedLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent,100)))
+[void]$installedLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,54)))
+$installedLabel.Dock='Fill';$installedLabel.TextAlign=[System.Drawing.ContentAlignment]::MiddleLeft;$installedLabel.Margin=New-Object System.Windows.Forms.Padding(4,0,4,0)
+$installedList.Dock='Fill';$installedList.Margin=New-Object System.Windows.Forms.Padding(4,0,4,0)
+$installedActions=New-Object System.Windows.Forms.FlowLayoutPanel
+$installedActions.Dock='Fill';$installedActions.FlowDirection=[System.Windows.Forms.FlowDirection]::LeftToRight;$installedActions.WrapContents=$true;$installedActions.Margin=New-Object System.Windows.Forms.Padding(0);$installedActions.Padding=New-Object System.Windows.Forms.Padding(0,6,0,0)
+foreach($button in @($refreshButton,$openButton,$consoleButton,$deleteButton)){$button.Margin=New-Object System.Windows.Forms.Padding(4,0,10,4);$button.Anchor='None';$installedActions.Controls.Add($button)}
+$installedLayout.Controls.Add($installedLabel,0,0)
+$installedLayout.Controls.Add($installedList,0,1)
+$installedLayout.Controls.Add($installedActions,0,2)
+$installedPage.Controls.Add($installedLayout)
+$installedPage.ResumeLayout($true)
 
 $catalogLabel = New-Object System.Windows.Forms.Label
 $catalogLabel.Text = 'Отметьте одну или несколько моделей. Можно также ввести тег из каталога Ollama.'
@@ -306,7 +329,8 @@ $permissionsPage.Controls.Add($autoApproveDownloadsCheck)
 $savePermissionsButton = New-Object System.Windows.Forms.Button
 $savePermissionsButton.Text = 'Сохранить разрешения'
 $savePermissionsButton.Location = New-Object System.Drawing.Point(16, 551)
-$savePermissionsButton.Size = New-Object System.Drawing.Size(190, 38)
+$savePermissionsButton.Size = New-Object System.Drawing.Size(270, 44)
+$savePermissionsButton.AutoSize = $false
 $permissionsPage.Controls.Add($savePermissionsButton)
 $permissionsStatus = New-Object System.Windows.Forms.Label
 $permissionsStatus.Text = ''
@@ -369,6 +393,7 @@ function Set-ManagerTheme([string]$Key){
  $script:ManagerTheme=$theme.Key
  $base=[System.Drawing.ColorTranslator]::FromHtml($theme.Base);$side=[System.Drawing.ColorTranslator]::FromHtml($theme.Side);$surface=[System.Drawing.ColorTranslator]::FromHtml($theme.Surface);$inputColor=[System.Drawing.ColorTranslator]::FromHtml($theme.Input);$fg=[System.Drawing.ColorTranslator]::FromHtml($theme.Text);$muted=[System.Drawing.ColorTranslator]::FromHtml($theme.Muted);$accent=[System.Drawing.ColorTranslator]::FromHtml($theme.Accent)
  $form.BackColor=$base;$form.ForeColor=$fg;$title.ForeColor=$fg;$themeLabel.ForeColor=$fg;$themeBox.BackColor=$surface;$themeBox.ForeColor=$fg;$tabs.BackColor=$base;$tabs.Invalidate()
+ $installedLayout.BackColor=$base;$installedActions.BackColor=$base
  foreach($page in @($installedPage,$catalogPage,$permissionsPage,$pluginsPage,$pluginStorePage)){$page.BackColor=$base;$page.ForeColor=$fg}
  foreach($control in @($installedList,$catalogList,$pluginList,$storeList)){$control.BackColor=$surface;$control.ForeColor=$fg}
  foreach($control in @($customTag,$folderText,$storeDetails)){$control.BackColor=$inputColor;$control.ForeColor=$fg}
@@ -401,7 +426,7 @@ function Refresh-PluginStore {
  $storeList.Items.Clear();$storeDetails.Clear();$storeInstallButton.Enabled=$false
  $pluginStorePage.UseWaitCursor=$true;[System.Windows.Forms.Application]::DoEvents()
  try{
-  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.12'; Accept='application/json' } -TimeoutSec 30
+  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.13'; Accept='application/json' } -TimeoutSec 30
   if([int]$catalog.schema_version -ne 1 -or -not ($catalog.PSObject.Properties.Name -contains 'entries')){throw 'Неподдерживаемый формат каталога.'}
   $script:PluginCatalog=@($catalog.entries|Where-Object {$_.owner_approved -eq $true -and $_.approved_by -eq 'Dimobox' -and $_.ai_reviewed -eq $true -and $_.reviewed_commit -eq $_.commit -and $_.commit -match '^[a-f0-9]{40}$' -and $_.archive_sha256 -match '^[a-fA-F0-9]{64}$' -and $_.owner -match '^[A-Za-z0-9_.-]+$' -and $_.repo -match '^[A-Za-z0-9_.-]+$' -and $_.source -eq ("https://github.com/"+$_.owner+"/"+$_.repo) -and $_.license -and $_.name -and $_.version -and $_.review_report -and $_.reviewed_at -and $_.ai_model})
   foreach($entry in $script:PluginCatalog){[void]$storeList.Items.Add([pscustomobject]@{Entry=$entry;Display="$($entry.name)  v$($entry.version)  |  $($entry.license)  |  одобрено Dimobox"})}
@@ -533,7 +558,7 @@ function Refresh-InstalledList {
         $installedList.EndUpdate()
     } catch {
         $installedList.EndUpdate()
-        [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Dimobox Oolama Manager') | Out-Null
+        [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Dimobox Ollama Manager') | Out-Null
     }
 }
 
@@ -720,7 +745,7 @@ $storeInstallButton.Add_Click({
  $item=$storeList.SelectedItem;if(-not $item){return}
  try{Install-StorePlugin $item.Entry}catch{$pluginStatus.Text='Не удалось установить: '+$_.Exception.Message;[System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'Магазин модов',[System.Windows.Forms.MessageBoxButtons]::OK,[System.Windows.Forms.MessageBoxIcon]::Error)|Out-Null}
 })
-$storeSubmitButton.Add_Click({Start-Process 'https://github.com/Dimobox-official/dimobox-ollama-setup/issues/new?template=plugin-submission.yml'})
+$storeSubmitButton.Add_Click({Start-Process 'https://github.com/Dimobox-official/dimobox-ollama/issues/new?template=plugin-submission.yml'})
 $savePermissionsButton.Add_Click({
     if ($folderCheck.Checked -and -not (Test-Path -LiteralPath $folderText.Text -PathType Container)) {
         [System.Windows.Forms.MessageBox]::Show('Сначала выберите существующую папку.', 'Разрешение папки') | Out-Null
