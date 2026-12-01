@@ -1,4 +1,4 @@
-# Dimobox Ollama Setup
+﻿# Dimobox Ollama Setup
 # Официальный установщик Ollama + подбор и загрузка локальной модели.
 # Автор проекта: Dimobox — https://t.me/dimobox_official
 
@@ -21,6 +21,7 @@ $script:Models = @(
     [pscustomobject]@{ Tag='qwen3.5:9b';   Size='около 7,6 ГБ'; Ram=20; Label='Продвинутая — для ПК с 24 ГБ ОЗУ' },
     [pscustomobject]@{ Tag='qwen3.5:27b';  Size='около 20 ГБ';  Ram=32; Label='Большая — для ПК с 32+ ГБ ОЗУ' }
 )
+$script:ChatModel = 'dimobox-assistant'
 $script:PhysicalRamGb = [math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
 $script:OllamaExe = $null
 
@@ -251,7 +252,18 @@ $worker.Add_DoWork({
             }
         } finally { $reader.Dispose() }
     } finally { $http.Dispose() }
-    $e.Result = $model
+    $sender.ReportProgress(99, 'Настраиваю мультиязычный чат…')
+    $modelfile = Join-Path $env:TEMP 'DimoboxAssistant.Modelfile'
+    $modelDefinition = @"
+FROM $($model.Tag)
+SYSTEM """You are a helpful multilingual assistant. Understand the user's message and reply in the same language unless they ask for another language. Be clear, accurate, and concise. If the language is unclear, ask a short clarifying question."""
+"@
+    [System.IO.File]::WriteAllText($modelfile, $modelDefinition, (New-Object System.Text.UTF8Encoding($false)))
+    try {
+        $create = Start-Process -FilePath $exe -ArgumentList @('create', $script:ChatModel, '-f', "`"$modelfile`"") -Wait -PassThru -NoNewWindow
+        if ($create.ExitCode -ne 0) { throw "Не удалось настроить чат (код $($create.ExitCode))." }
+    } finally { Remove-Item -LiteralPath $modelfile -Force -ErrorAction SilentlyContinue }
+    $e.Result = [pscustomobject]@{ Tag=$model.Tag; ChatModel=$script:ChatModel }
 })
 
 $worker.Add_ProgressChanged({
@@ -269,15 +281,15 @@ $worker.Add_RunWorkerCompleted({
         return
     }
     $progress.Value = 100
-    Set-Status "Готово. Модель $($e.Result.Tag) установлена."
+    Set-Status "Готово. Чат настроен на $($e.Result.ChatModel)."
     $desktop = [Environment]::GetFolderPath('Desktop')
     $programs = [Environment]::GetFolderPath('Programs')
     $shortcutName = 'Dimobox Ollama.lnk'
-    if ($desktopCheck.Checked) { New-OllamaShortcut (Join-Path $desktop $shortcutName) $e.Result.Tag 'Запуск Ollama с выбранной моделью' }
+    if ($desktopCheck.Checked) { New-OllamaShortcut (Join-Path $desktop $shortcutName) $e.Result.ChatModel 'Открыть мультиязычный чат Ollama' }
     if ($startCheck.Checked) {
         $folder = Join-Path $programs 'Dimobox Ollama'
         New-Item -ItemType Directory -Path $folder -Force | Out-Null
-        New-OllamaShortcut (Join-Path $folder $shortcutName) $e.Result.Tag 'Запуск Ollama с выбранной моделью'
+        New-OllamaShortcut (Join-Path $folder $shortcutName) $e.Result.ChatModel 'Открыть мультиязычный чат Ollama'
     }
     if ($taskbarCheck.Checked) {
         $path = if ($startCheck.Checked) { Join-Path (Join-Path $programs 'Dimobox Ollama') $shortcutName } else { Join-Path $desktop $shortcutName }
@@ -285,15 +297,15 @@ $worker.Add_RunWorkerCompleted({
             $taskbarFolder = Join-Path $programs 'Dimobox Ollama'
             New-Item -ItemType Directory -Path $taskbarFolder -Force | Out-Null
             $path = Join-Path $taskbarFolder $shortcutName
-            New-OllamaShortcut $path $e.Result.Tag 'Запуск Ollama с выбранной моделью'
+            New-OllamaShortcut $path $e.Result.ChatModel 'Открыть мультиязычный чат Ollama'
         }
         if (Test-Path -LiteralPath $path) {
             Start-Process explorer.exe -ArgumentList "/select,`"$path`""
             [System.Windows.Forms.MessageBox]::Show('Ярлык выделен в Проводнике. Щёлкните по нему правой кнопкой и выберите «Закрепить на панели задач» (если этот пункт доступен в вашей версии Windows).', 'Закрепление ярлыка', 'OK', 'Information') | Out-Null
         }
     }
-    $answer = [System.Windows.Forms.MessageBox]::Show("Установка завершена. Запустить чат с моделью $($e.Result.Tag)?", 'Dimobox Ollama Setup', 'YesNo', 'Information')
-    if ($answer -eq [System.Windows.Forms.DialogResult]::Yes) { Start-Process -FilePath $script:OllamaExe -ArgumentList "run $($e.Result.Tag)" }
+    $answer = [System.Windows.Forms.MessageBox]::Show("Установка завершена. Открыть мультиязычный чат? В консоли можно сразу написать сообщение и продолжать диалог.", 'Dimobox Ollama Setup', 'YesNo', 'Information')
+    if ($answer -eq [System.Windows.Forms.DialogResult]::Yes) { Start-Process -FilePath $script:OllamaExe -ArgumentList "run $($e.Result.ChatModel)" }
 })
 
 $installButton.Add_Click({

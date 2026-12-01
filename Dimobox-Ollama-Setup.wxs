@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Dimobox Ollama Setup" Language="1049" Version="1.0.0" Manufacturer="Dimobox" UpgradeCode="1137BBE4-196E-49F5-B9D9-97C9F54EA3D8">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия Dimobox Ollama Setup." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Запустить мастер Ollama после установки" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#SetupLauncher]" />
+    <Property Id="WixUILicenseRtf" Value="License.rtf" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLFOLDER" Name="Dimobox Ollama" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="Dimobox Ollama" />
+      </Directory>
+    </Directory>
+
+    <Feature Id="MainFeature" Title="Dimobox Ollama Setup" Level="1">
+      <ComponentRef Id="SetupFiles" />
+    </Feature>
+
+    <UI>
+      <UIRef Id="WixUI_Minimal" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchOllamaSetup">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed</Publish>
+    </UI>
+    <CustomAction Id="LaunchOllamaSetup" BinaryKey="WixCA" DllEntry="WixShellExec" Impersonate="yes" />
+  </Product>
+
+  <Fragment>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="SetupFiles" Guid="D993507B-39B7-4902-8180-BB7E69ED9E6D">
+        <File Id="SetupScript" Source="Dimobox-Ollama-Setup.ps1" />
+        <File Id="SetupLauncher" Source="Запустить-установщик.bat" />
+        <File Id="ReadmeFile" Source="README.md" />
+        <Shortcut Id="SetupShortcut" Directory="ApplicationProgramsFolder" Name="Dimobox Ollama Setup" Target="[#SetupLauncher]" WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramMenuFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\Dimobox\OllamaSetup" Name="setupfiles" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>
