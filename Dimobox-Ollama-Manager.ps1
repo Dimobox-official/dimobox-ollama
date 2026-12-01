@@ -426,7 +426,7 @@ function Refresh-PluginStore {
  $storeList.Items.Clear();$storeDetails.Clear();$storeInstallButton.Enabled=$false
  $pluginStorePage.UseWaitCursor=$true;[System.Windows.Forms.Application]::DoEvents()
  try{
-  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.19'; Accept='application/json' } -TimeoutSec 30
+  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.20'; Accept='application/json' } -TimeoutSec 30
   if([int]$catalog.schema_version -ne 1 -or -not ($catalog.PSObject.Properties.Name -contains 'entries')){throw 'Неподдерживаемый формат каталога.'}
   $script:PluginCatalog=@($catalog.entries|Where-Object {$_.owner_approved -eq $true -and $_.approved_by -eq 'Dimobox' -and $_.ai_reviewed -eq $true -and $_.reviewed_commit -eq $_.commit -and $_.commit -match '^[a-f0-9]{40}$' -and $_.archive_sha256 -match '^[a-fA-F0-9]{64}$' -and $_.owner -match '^[A-Za-z0-9_.-]+$' -and $_.repo -match '^[A-Za-z0-9_.-]+$' -and $_.source -eq ("https://github.com/"+$_.owner+"/"+$_.repo) -and $_.license -and $_.name -and $_.version -and $_.review_report -and $_.reviewed_at -and $_.ai_model})
   foreach($entry in $script:PluginCatalog){[void]$storeList.Items.Add([pscustomobject]@{Entry=$entry;Display="$($entry.name)  v$($entry.version)  |  $($entry.license)  |  одобрено Dimobox"})}

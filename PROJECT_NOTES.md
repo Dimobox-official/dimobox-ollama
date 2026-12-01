@@ -1,7 +1,7 @@
 # Заметки проекта Dimobox Ollama
 
 Обновлено: 2 декабря 2026 г.  
-Текущая версия: **1.0.19**
+Текущая версия: **1.0.20**
 Репозиторий: [Dimobox-official/dimobox-ollama](https://github.com/Dimobox-official/dimobox-ollama)
 
 ## Что уже сделано
