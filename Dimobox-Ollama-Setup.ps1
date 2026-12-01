@@ -411,8 +411,10 @@ function Complete-Installation([object[]]$Results) {
     if (Test-Path -LiteralPath $managerScript) {
         $null = Start-Process -FilePath $powershell -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -File `"$managerScript`""
     } else {
-        $null = Start-Process -FilePath $script:OllamaExe -ArgumentList "run $($firstResult.ChatModel) --think=false --hidethinking"
+        Write-SetupLog "Manager script is missing at '$managerScript'; skipping automatic launch instead of opening a console chat."
+        [System.Windows.Forms.MessageBox]::Show('Модели установлены, но файл менеджера не найден. Откройте Dimobox Ollama Manager ярлыком рабочего стола или восстановите установку.', 'Менеджер не найден', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
     }
+    $form.Close()
 }
 
 $installButton.Add_Click({
