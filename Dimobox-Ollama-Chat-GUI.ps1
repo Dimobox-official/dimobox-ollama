@@ -67,7 +67,7 @@ $form.AutoScaleDimensions=New-Object System.Drawing.SizeF(96,96)
 $form.BackColor=[System.Drawing.Color]::FromArgb(24,25,28)
 $form.ForeColor=[System.Drawing.Color]::FromArgb(235,235,238)
 $icon=Join-Path $PSScriptRoot 'Dimobox-Ollama.ico'
-if(Test-Path -LiteralPath $icon){$form.Icon=[System.Drawing.Icon]::ExtractAssociatedIcon($icon)}
+if(Test-Path -LiteralPath $icon){try{$form.Icon=New-Object System.Drawing.Icon($icon)}catch{}}
 $menu=New-Object System.Windows.Forms.MenuStrip
 $fileMenu=$menu.Items.Add('Файл');$editMenu=$menu.Items.Add('Правка');$toolsMenu=$menu.Items.Add('Инструменты');$viewMenu=$menu.Items.Add('Вид');$helpMenu=$menu.Items.Add('Справка')
 $newChatMenu=$fileMenu.DropDownItems.Add('Новый чат');$attachMenu=$fileMenu.DropDownItems.Add('Прикрепить файлы…');$cameraMenu=$fileMenu.DropDownItems.Add('Открыть камеру Windows');$projectMenu=$fileMenu.DropDownItems.Add('Выбрать папку проекта…');$openIdeMenu=$fileMenu.DropDownItems.Add('Открыть проект в IDE');$exportMenu=$fileMenu.DropDownItems.Add('Экспортировать чат…');$fileMenu.DropDownItems.Add('-')|Out-Null;$exitMenu=$fileMenu.DropDownItems.Add('Выход')
@@ -391,7 +391,7 @@ function Get-ExternalBytes([string]$Url,[long]$MaximumBytes){
   $hostName=$uri.DnsSafeHost.ToLowerInvariant();if($hostName -in @('localhost','localhost.localdomain') -or $hostName.EndsWith('.local')){throw 'Локальные адреса заблокированы.'}
   try{$ipLiteral=$null;if([System.Net.IPAddress]::TryParse($hostName,[ref]$ipLiteral)){$addresses=@($ipLiteral)}else{$addresses=@([System.Net.Dns]::GetHostAddresses($hostName))}}catch{throw 'Не удалось проверить адрес сайта.'}
   foreach($ip in $addresses){if($ip.IsIPv4MappedToIPv6){$ip=$ip.MapToIPv4()};$bytes=$ip.GetAddressBytes();$blocked=$ip.IsLoopback -or $ip.IsIPv6LinkLocal -or $ip.IsIPv6SiteLocal -or $ip.IsIPv6Multicast;if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6){$blocked=$blocked -or (($bytes[0] -band 0xfe) -eq 0xfc)};if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork){$blocked=$blocked -or $bytes[0] -eq 0 -or $bytes[0] -eq 10 -or $bytes[0] -eq 127 -or $bytes[0] -ge 224 -or ($bytes[0] -eq 169 -and $bytes[1] -eq 254) -or ($bytes[0] -eq 172 -and $bytes[1] -ge 16 -and $bytes[1] -le 31) -or ($bytes[0] -eq 192 -and $bytes[1] -eq 168) -or ($bytes[0] -eq 100 -and $bytes[1] -ge 64 -and $bytes[1] -le 127)};if($blocked){throw 'Локальные и частные IP-адреса заблокированы.'}}
-  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.20');$response=$null
+  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.21');$response=$null
   try{$response=$client.SendAsync($request,[System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult();$code=[int]$response.StatusCode
    if($code -in @(301,302,303,307,308)){if($hop -ge 5 -or -not $response.Headers.Location){throw 'Слишком много перенаправлений.'};$next=$response.Headers.Location;if(-not $next.IsAbsoluteUri){$next=[Uri]::new($uri,$next)};$currentUrl=$next.AbsoluteUri;continue}
    $null=$response.EnsureSuccessStatusCode();if($response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -gt $MaximumBytes){throw 'Ответ сайта превышает установленный лимит размера.'}
@@ -576,11 +576,25 @@ $transcript.Add_DragEnter($drop);$transcript.Add_DragDrop({if($_.Data.GetDataPre
 $inputBox.Add_DragEnter($drop);$inputBox.Add_DragDrop({if($_.Data.GetDataPresent([System.Windows.Forms.DataFormats]::FileDrop)){Add-Files ([string[]]$_.Data.GetData([System.Windows.Forms.DataFormats]::FileDrop))}})
 $addButton.Add_Click({$dialog=New-Object System.Windows.Forms.OpenFileDialog;$dialog.Multiselect=$true;$dialog.Title='Прикрепить файлы';if($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK){Add-Files $dialog.FileNames};$dialog.Dispose()})
 $script:DetachMenu=New-Object System.Windows.Forms.ContextMenuStrip
+$script:DetachMenu.Add_ItemClicked({
+ param($sender,$eventArgs)
+ try{
+  $clickedItem=$eventArgs.ClickedItem
+  if(-not $clickedItem){return}
+  if([string]$clickedItem.Tag -eq '__DIMBOX_DETACH_ALL__'){$script:Attached.Clear();Update-AttachedLabel;$status.Text='Все файлы откреплены.';return}
+  $targetPath=[string]$clickedItem.Tag
+  if(-not $targetPath){$status.Text='Не удалось определить путь выбранного файла.';return}
+  $removeIndex=-1
+  for($i=0;$i -lt $script:Attached.Count;$i++){if([string]::Equals([string]$script:Attached[$i],$targetPath,[StringComparison]::OrdinalIgnoreCase)){$removeIndex=$i;break}}
+  if($removeIndex -lt 0){$status.Text='Этот файл уже откреплён.';return}
+  $script:Attached.RemoveAt($removeIndex);Update-AttachedLabel;$status.Text='Файл откреплён.'
+ }catch{$status.Text='Не удалось открепить файл: '+$_.Exception.Message}
+})
 $detachButton.Add_Click({
  if($script:Attached.Count -eq 0){return}
  $script:DetachMenu.Items.Clear()
- for($fileIndex=0;$fileIndex -lt $script:Attached.Count;$fileIndex++){$pathToRemove=[string]$script:Attached[$fileIndex];$fileName=Split-Path -Leaf $pathToRemove;$menuItem=$script:DetachMenu.Items.Add("Открепить: $fileName");$removeHandler={try{if($script:Attached -and $script:Attached.Remove($pathToRemove)){Update-AttachedLabel;if($status){$status.Text='Файл откреплён'}}}catch{if($status){$status.Text='Не удалось открепить файл: '+$_.Exception.Message}}}.GetNewClosure();$menuItem.Add_Click($removeHandler)}
- if($script:Attached.Count -gt 1){[void]$script:DetachMenu.Items.Add('-');$removeAll=$script:DetachMenu.Items.Add('Открепить все файлы');$removeAll.Add_Click({try{if($script:Attached){$script:Attached.Clear()};Update-AttachedLabel;if($status){$status.Text='Все файлы откреплены'}}catch{if($status){$status.Text='Не удалось открепить файлы: '+$_.Exception.Message}}})}
+ for($fileIndex=0;$fileIndex -lt $script:Attached.Count;$fileIndex++){$filePath=[string]$script:Attached[$fileIndex];$fileName=Split-Path -Leaf $filePath;$menuItem=$script:DetachMenu.Items.Add("Открепить: $fileName");$menuItem.Tag=$filePath}
+ if($script:Attached.Count -gt 1){[void]$script:DetachMenu.Items.Add('-');$removeAll=$script:DetachMenu.Items.Add('Открепить все файлы');$removeAll.Tag='__DIMBOX_DETACH_ALL__'}
  $script:DetachMenu.Show($detachButton,(New-Object System.Drawing.Point(0,$detachButton.Height)))
 })
 $pathButton.Add_Click({$dialog=New-Object System.Windows.Forms.FolderBrowserDialog;$dialog.Description='Выберите папку проекта';if($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK){$pathLabel.Text=$dialog.SelectedPath;if($script:Current){$script:Current.Workspace=$dialog.SelectedPath;Save-CurrentSession}};$dialog.Dispose()})
