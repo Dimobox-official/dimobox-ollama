@@ -70,7 +70,7 @@ function New-OllamaShortcut([string]$Path, [string]$Model, [string]$Description)
     $shortcut.Save()
 }
 
-function Set-Status([string]$Text) { $script:statusLabel.Text = $Text }
+function Set-Status([string]$Text) { [void]($script:statusLabel.Text = $Text) }
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Dimobox Ollama Setup'
@@ -152,6 +152,7 @@ $progress.Style = 'Continuous'
 $progress.Minimum = 0
 $progress.Maximum = 100
 $form.Controls.Add($progress)
+$script:progress = $progress
 
 $script:statusLabel = New-Object System.Windows.Forms.Label
 $script:statusLabel.Text = 'Готово к установке.'
@@ -182,22 +183,34 @@ $credits.Add_LinkClicked({
     Start-Process 'https://boosty.to/dimobox'
 })
 
-$worker = New-Object System.ComponentModel.BackgroundWorker
-$worker.WorkerReportsProgress = $true
-$worker.WorkerSupportsCancellation = $false
+function Update-InstallProgress([int]$Value, [string]$Text) {
+    $script:progress.Value = [math]::Max($script:progress.Minimum, [math]::Min($script:progress.Maximum, $Value))
+    Set-Status $Text
+    [System.Windows.Forms.Application]::DoEvents()
+}
 
-$worker.Add_DoWork({
-    param($sender, $e)
-    $model = $e.Argument
+function Wait-ForSetupProcess($Process, [string]$StatusText) {
+    while (-not $Process.HasExited) {
+        Update-InstallProgress $script:progress.Value $StatusText
+        Start-Sleep -Milliseconds 200
+        $Process.Refresh()
+    }
+    $Process.Refresh()
+    return $Process.ExitCode
+}
+
+function Install-SelectedModel([object]$model) {
     Write-SetupLog "Starting setup. RAM=$script:PhysicalRamGb GB; model=$($model.Tag)."
     $exe = Find-Ollama
     if (-not $exe) {
         Write-SetupLog 'Downloading official Ollama installer.'
-        $sender.ReportProgress(1, 'Загружаю официальный установщик Ollama…')
+        Update-InstallProgress 1 'Загружаю официальный установщик Ollama…'
         $setup = Join-Path $env:TEMP 'OllamaSetup-Dimobox.exe'
         $url = 'https://ollama.com/download/OllamaSetup.exe'
         $request = [System.Net.HttpWebRequest]::Create($url)
         $request.UserAgent = 'Dimobox-Ollama-Setup'
+        $request.Timeout = 30000
+        $request.ReadWriteTimeout = 30000
         $response = $request.GetResponse()
         try {
             $total = $response.ContentLength
@@ -212,7 +225,7 @@ $worker.Add_DoWork({
                     $received += $read
                     if ($total -gt 0) {
                         $percent = [math]::Min(25, [math]::Floor(($received / $total) * 25))
-                        $sender.ReportProgress([int]$percent, "Загружаю Ollama… $([math]::Floor(($received / $total) * 100))%")
+                        Update-InstallProgress ([int]$percent) "Загружаю Ollama… $([math]::Floor(($received / $total) * 100))%"
                     }
                 }
             } finally { $outputStream.Dispose(); $inputStream.Dispose() }
@@ -223,46 +236,50 @@ $worker.Add_DoWork({
             throw 'Не удалось подтвердить подпись официального установщика Ollama. Файл удалён.'
         }
         Write-SetupLog "Ollama installer signature verified: $($signature.SignerCertificate.Subject)."
-        $sender.ReportProgress(26, 'Запускаю официальный установщик Ollama…')
-        $process = Start-Process -FilePath $setup -Wait -PassThru
-        if ($process.ExitCode -ne 0) { throw "Установщик Ollama завершился с кодом $($process.ExitCode)." }
-        Write-SetupLog "Ollama installer exit code: $($process.ExitCode)."
+        Update-InstallProgress 26 'Запускаю официальный установщик Ollama…'
+        $process = Start-Process -FilePath $setup -PassThru
+        $exitCode = Wait-ForSetupProcess $process 'Устанавливаю Ollama…'
+        if ($exitCode -ne 0) { throw "Установщик Ollama завершился с кодом $exitCode." }
+        Write-SetupLog "Ollama installer exit code: $exitCode."
         Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
     }
 
     $exe = Find-Ollama
     if (-not $exe) { throw 'Не удалось найти ollama.exe после установки. Перезапустите установщик или войдите в Windows заново.' }
     $script:OllamaExe = $exe
-    $sender.ReportProgress(30, 'Ожидаю запуск Ollama…')
+    Update-InstallProgress 30 'Ожидаю запуск Ollama…'
     $ready = $false
     for ($attempt = 0; $attempt -lt 24; $attempt++) {
         try {
             $null = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2
             $ready = $true
             break
-        } catch { Start-Sleep -Seconds 2 }
+        } catch { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Seconds 2 }
     }
     if (-not $ready) {
         Start-Process -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden
         for ($attempt = 0; $attempt -lt 20; $attempt++) {
             try { $null = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2; $ready = $true; break }
-            catch { Start-Sleep -Seconds 2 }
+            catch { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Seconds 2 }
         }
     }
     if (-not $ready) { throw 'Служба Ollama не запустилась. Проверьте, не занят ли порт 11434.' }
 
     Write-SetupLog "Ollama API is ready. Pulling $($model.Tag)."
-    $sender.ReportProgress(32, "Скачиваю модель $($model.Tag)…")
+    Update-InstallProgress 32 "Скачиваю модель $($model.Tag)…"
     $http = New-Object System.Net.Http.HttpClient
     $body = ConvertTo-Json -Compress @{ name = $model.Tag; stream = $true }
     $content = New-Object System.Net.Http.StringContent($body, [System.Text.Encoding]::UTF8, 'application/json')
+    $pullRequest = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, 'http://127.0.0.1:11434/api/pull')
+    $pullRequest.Content = $content
     try {
-        $response = $http.PostAsync('http://127.0.0.1:11434/api/pull', $content).GetAwaiter().GetResult()
-        $response.EnsureSuccessStatusCode()
+        $response = $http.SendAsync($pullRequest, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+        $null = $response.EnsureSuccessStatusCode()
         $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
         $reader = New-Object System.IO.StreamReader($stream)
         try {
             while (-not $reader.EndOfStream) {
+                [System.Windows.Forms.Application]::DoEvents()
                 $line = $reader.ReadLine()
                 if (-not $line) { continue }
                 $item = $line | ConvertFrom-Json
@@ -274,13 +291,13 @@ $worker.Add_DoWork({
                     $totalGb = [math]::Round(([double]$item.total / 1GB), 2)
                     $detail = "Скачиваю модель $($model.Tag)… $doneGb / $totalGb ГБ"
                 }
-                $sender.ReportProgress([math]::Min(98, $pct), $detail)
+                Update-InstallProgress ([math]::Min(98, $pct)) $detail
                 if ($item.error) { throw $item.error }
             }
         } finally { $reader.Dispose() }
-    } finally { $http.Dispose() }
+    } finally { $pullRequest.Dispose(); $http.Dispose() }
     Write-SetupLog "Model pull completed: $($model.Tag). Creating chat profile $script:ChatModel."
-    $sender.ReportProgress(99, 'Настраиваю мультиязычный чат…')
+    Update-InstallProgress 99 'Настраиваю мультиязычный чат…'
     $modelfile = Join-Path $env:TEMP 'DimoboxAssistant.Modelfile'
     $modelDefinition = @"
 FROM $($model.Tag)
@@ -288,48 +305,25 @@ SYSTEM """You are a helpful multilingual assistant. Understand the user's messag
 "@
     [System.IO.File]::WriteAllText($modelfile, $modelDefinition, (New-Object System.Text.UTF8Encoding($false)))
     try {
-        $create = Start-Process -FilePath $exe -ArgumentList @('create', $script:ChatModel, '-f', "`"$modelfile`"") -Wait -PassThru -NoNewWindow
-        if ($create.ExitCode -ne 0) { throw "Не удалось настроить чат (код $($create.ExitCode))." }
+        $create = Start-Process -FilePath $exe -ArgumentList @('create', $script:ChatModel, '-f', "`"$modelfile`"") -PassThru -NoNewWindow
+        $createExitCode = Wait-ForSetupProcess $create 'Настраиваю мультиязычный чат…'
+        if ($createExitCode -ne 0) { throw "Не удалось настроить чат (код $createExitCode)." }
     } finally { Remove-Item -LiteralPath $modelfile -Force -ErrorAction SilentlyContinue }
     Write-SetupLog "Chat profile created: $script:ChatModel."
-    $e.Result = [pscustomobject]@{ Tag=$model.Tag; ChatModel=$script:ChatModel }
-})
+    return [pscustomobject]@{ Tag=$model.Tag; ChatModel=$script:ChatModel }
+}
 
-$worker.Add_ProgressChanged({
-    param($sender, $e)
-    $progress.Value = [math]::Max($progress.Minimum, [math]::Min($progress.Maximum, $e.ProgressPercentage))
-    if ($e.UserState) { Set-Status ([string]$e.UserState) }
-})
-
-$worker.Add_RunWorkerCompleted({
-    param($sender, $e)
-    $installButton.Enabled = $true
-    if ($e.Error) {
-        $exception = $e.Error
-        if ($exception -is [System.Management.Automation.ErrorRecord]) { $exception = $exception.Exception }
-        $details = if ($exception) { [string]$exception.ToString() } else { '' }
-        $message = if ($exception) { [string]$exception.Message } else { '' }
-        if ([string]::IsNullOrWhiteSpace($message)) {
-            if (-not [string]::IsNullOrWhiteSpace($details)) { $message = ($details -split "`r?`n")[0] }
-            else { $message = 'Неизвестная ошибка. Подробности записаны в журнал.' }
-        }
-        Write-SetupLog "SETUP FAILED: $message"
-        if (-not [string]::IsNullOrWhiteSpace($details)) { Write-SetupLog $details }
-        Set-Status "Ошибка: $message"
-        $dialogText = "$message`r`n`r`nПодробный журнал: $script:LogPath"
-        [System.Windows.Forms.MessageBox]::Show([string]$dialogText, 'Ошибка установки') | Out-Null
-        return
-    }
-    $progress.Value = 100
-    Set-Status "Готово. Чат настроен на $($e.Result.ChatModel)."
+function Complete-Installation([object]$Result) {
+    $script:progress.Value = 100
+    Set-Status "Готово. Чат настроен на $($Result.ChatModel)."
     $desktop = [Environment]::GetFolderPath('Desktop')
     $programs = [Environment]::GetFolderPath('Programs')
     $shortcutName = 'Dimobox Ollama.lnk'
-    if ($desktopCheck.Checked) { New-OllamaShortcut (Join-Path $desktop $shortcutName) $e.Result.ChatModel 'Открыть мультиязычный чат Ollama' }
+    if ($desktopCheck.Checked) { New-OllamaShortcut (Join-Path $desktop $shortcutName) $Result.ChatModel 'Открыть мультиязычный чат Ollama' }
     if ($startCheck.Checked) {
         $folder = Join-Path $programs 'Dimobox Ollama'
         New-Item -ItemType Directory -Path $folder -Force | Out-Null
-        New-OllamaShortcut (Join-Path $folder $shortcutName) $e.Result.ChatModel 'Открыть мультиязычный чат Ollama'
+        New-OllamaShortcut (Join-Path $folder $shortcutName) $Result.ChatModel 'Открыть мультиязычный чат Ollama'
     }
     if ($taskbarCheck.Checked) {
         $path = if ($startCheck.Checked) { Join-Path (Join-Path $programs 'Dimobox Ollama') $shortcutName } else { Join-Path $desktop $shortcutName }
@@ -337,16 +331,16 @@ $worker.Add_RunWorkerCompleted({
             $taskbarFolder = Join-Path $programs 'Dimobox Ollama'
             New-Item -ItemType Directory -Path $taskbarFolder -Force | Out-Null
             $path = Join-Path $taskbarFolder $shortcutName
-            New-OllamaShortcut $path $e.Result.ChatModel 'Открыть мультиязычный чат Ollama'
+            New-OllamaShortcut $path $Result.ChatModel 'Открыть мультиязычный чат Ollama'
         }
         if (Test-Path -LiteralPath $path) {
             Start-Process explorer.exe -ArgumentList "/select,`"$path`""
             [System.Windows.Forms.MessageBox]::Show('Ярлык выделен в Проводнике. Щёлкните по нему правой кнопкой и выберите «Закрепить на панели задач» (если этот пункт доступен в вашей версии Windows).', 'Закрепление ярлыка') | Out-Null
         }
     }
-    Set-Status "Готово. Открываю мультиязычный чат $($e.Result.ChatModel)…"
-    Start-Process -FilePath $script:OllamaExe -ArgumentList "run $($e.Result.ChatModel)"
-})
+    Set-Status "Готово. Открываю мультиязычный чат $($Result.ChatModel)…"
+    $null = Start-Process -FilePath $script:OllamaExe -ArgumentList "run $($Result.ChatModel)"
+}
 
 $installButton.Add_Click({
     $selected = $script:Models[$modelBox.SelectedIndex]
@@ -354,7 +348,24 @@ $installButton.Add_Click({
     $installButton.Enabled = $false
     $progress.Value = 0
     Set-Status "Подготовка загрузки модели $($selected.Tag)…"
-    $worker.RunWorkerAsync($selected)
+    [System.Windows.Forms.Application]::DoEvents()
+    try {
+        $result = Install-SelectedModel $selected
+        Complete-Installation $result
+        Write-SetupLog 'Setup completed successfully.'
+    } catch {
+        $exception = $_.Exception
+        $message = [string]$exception.Message
+        $details = [string]$exception.ToString()
+        if ([string]::IsNullOrWhiteSpace($message)) { $message = ($details -split "`r?`n")[0] }
+        Write-SetupLog "SETUP FAILED: $message"
+        Write-SetupLog $details
+        Set-Status "Ошибка: $message"
+        $dialogText = "$message`r`n`r`nПодробный журнал: $script:LogPath"
+        [System.Windows.Forms.MessageBox]::Show([string]$dialogText, 'Ошибка установки') | Out-Null
+    } finally {
+        $installButton.Enabled = $true
+    }
 })
 
 [void]$form.ShowDialog()
