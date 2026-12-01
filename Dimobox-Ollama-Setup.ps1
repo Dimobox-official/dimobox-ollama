@@ -35,8 +35,16 @@ $script:Models = @(
     [pscustomobject]@{ Tag='qwen3.5:35b';         Size='22 ГБ';        Ram=40; Label='Qwen · максимальное качество';      Recommended=$true }
 )
 $script:ChatModel = 'dimobox-assistant'
+$script:LogPath = Join-Path $env:TEMP 'Dimobox-Ollama-Setup.log'
 $script:PhysicalRamGb = [math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
 $script:OllamaExe = $null
+
+function Write-SetupLog([string]$Message) {
+    try {
+        $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $Message`r`n"
+        [System.IO.File]::AppendAllText($script:LogPath, $line, (New-Object System.Text.UTF8Encoding($false)))
+    } catch { }
+}
 
 function Find-Ollama {
     $cmd = Get-Command ollama.exe -ErrorAction SilentlyContinue
@@ -181,8 +189,10 @@ $worker.WorkerSupportsCancellation = $false
 $worker.Add_DoWork({
     param($sender, $e)
     $model = $e.Argument
+    Write-SetupLog "Starting setup. RAM=$script:PhysicalRamGb GB; model=$($model.Tag)."
     $exe = Find-Ollama
     if (-not $exe) {
+        Write-SetupLog 'Downloading official Ollama installer.'
         $sender.ReportProgress(1, 'Загружаю официальный установщик Ollama…')
         $setup = Join-Path $env:TEMP 'OllamaSetup-Dimobox.exe'
         $url = 'https://ollama.com/download/OllamaSetup.exe'
@@ -212,9 +222,11 @@ $worker.Add_DoWork({
             Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
             throw 'Не удалось подтвердить подпись официального установщика Ollama. Файл удалён.'
         }
+        Write-SetupLog "Ollama installer signature verified: $($signature.SignerCertificate.Subject)."
         $sender.ReportProgress(26, 'Запускаю официальный установщик Ollama…')
         $process = Start-Process -FilePath $setup -Wait -PassThru
         if ($process.ExitCode -ne 0) { throw "Установщик Ollama завершился с кодом $($process.ExitCode)." }
+        Write-SetupLog "Ollama installer exit code: $($process.ExitCode)."
         Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
     }
 
@@ -239,6 +251,7 @@ $worker.Add_DoWork({
     }
     if (-not $ready) { throw 'Служба Ollama не запустилась. Проверьте, не занят ли порт 11434.' }
 
+    Write-SetupLog "Ollama API is ready. Pulling $($model.Tag)."
     $sender.ReportProgress(32, "Скачиваю модель $($model.Tag)…")
     $http = New-Object System.Net.Http.HttpClient
     $body = ConvertTo-Json -Compress @{ name = $model.Tag; stream = $true }
@@ -266,6 +279,7 @@ $worker.Add_DoWork({
             }
         } finally { $reader.Dispose() }
     } finally { $http.Dispose() }
+    Write-SetupLog "Model pull completed: $($model.Tag). Creating chat profile $script:ChatModel."
     $sender.ReportProgress(99, 'Настраиваю мультиязычный чат…')
     $modelfile = Join-Path $env:TEMP 'DimoboxAssistant.Modelfile'
     $modelDefinition = @"
@@ -277,6 +291,7 @@ SYSTEM """You are a helpful multilingual assistant. Understand the user's messag
         $create = Start-Process -FilePath $exe -ArgumentList @('create', $script:ChatModel, '-f', "`"$modelfile`"") -Wait -PassThru -NoNewWindow
         if ($create.ExitCode -ne 0) { throw "Не удалось настроить чат (код $($create.ExitCode))." }
     } finally { Remove-Item -LiteralPath $modelfile -Force -ErrorAction SilentlyContinue }
+    Write-SetupLog "Chat profile created: $script:ChatModel."
     $e.Result = [pscustomobject]@{ Tag=$model.Tag; ChatModel=$script:ChatModel }
 })
 
@@ -290,8 +305,19 @@ $worker.Add_RunWorkerCompleted({
     param($sender, $e)
     $installButton.Enabled = $true
     if ($e.Error) {
-        Set-Status 'Не удалось завершить установку.'
-        [System.Windows.Forms.MessageBox]::Show([string]$e.Error.Exception.Message, 'Ошибка установки') | Out-Null
+        $exception = $e.Error
+        if ($exception -is [System.Management.Automation.ErrorRecord]) { $exception = $exception.Exception }
+        $details = if ($exception) { [string]$exception.ToString() } else { '' }
+        $message = if ($exception) { [string]$exception.Message } else { '' }
+        if ([string]::IsNullOrWhiteSpace($message)) {
+            if (-not [string]::IsNullOrWhiteSpace($details)) { $message = ($details -split "`r?`n")[0] }
+            else { $message = 'Неизвестная ошибка. Подробности записаны в журнал.' }
+        }
+        Write-SetupLog "SETUP FAILED: $message"
+        if (-not [string]::IsNullOrWhiteSpace($details)) { Write-SetupLog $details }
+        Set-Status "Ошибка: $message"
+        $dialogText = "$message`r`n`r`nПодробный журнал: $script:LogPath"
+        [System.Windows.Forms.MessageBox]::Show([string]$dialogText, 'Ошибка установки') | Out-Null
         return
     }
     $progress.Value = 100
@@ -324,6 +350,7 @@ $worker.Add_RunWorkerCompleted({
 
 $installButton.Add_Click({
     $selected = $script:Models[$modelBox.SelectedIndex]
+    try { [System.IO.File]::WriteAllText($script:LogPath, "Dimobox Ollama Setup`r`n", (New-Object System.Text.UTF8Encoding($false))) } catch { }
     $installButton.Enabled = $false
     $progress.Value = 0
     Set-Status "Подготовка загрузки модели $($selected.Tag)…"
