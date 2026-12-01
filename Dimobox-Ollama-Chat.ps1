@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)]
     [string]$Model
 )
@@ -28,7 +28,7 @@ $client = New-Object System.Net.Http.HttpClient
 $client.Timeout = [TimeSpan]::FromMinutes(30)
 
 Write-Host "Dimobox Ollama | $Model" -ForegroundColor Cyan
-Write-Host 'Пишите сообщение. Команды: /clear — очистить диалог, /url HTTPS-ССЫЛКА — открыть страницу, /exit — закрыть чат.'
+Write-Host 'Пишите сообщение. Введите / или /help, чтобы увидеть команды.'
 if ($script:Settings.AllowFolder -and (Test-Path -LiteralPath $script:Settings.AllowedFolder -PathType Container)) {
     Write-Host "Разрешена папка: $($script:Settings.AllowedFolder)" -ForegroundColor DarkGray
 } else { Write-Host 'Доступ к папкам выключен.' -ForegroundColor DarkGray }
@@ -102,6 +102,16 @@ try {
         Write-Host ''
         $promptText = Read-Host 'Вы'
         if ([string]::IsNullOrWhiteSpace($promptText)) { continue }
+        if ($promptText -match '^(/|/\?|/help)$') {
+            Write-Host ''
+            Write-Host 'Команды чата:' -ForegroundColor Cyan
+            Write-Host '  /help или /?  — показать эти подсказки'
+            Write-Host '  /clear        — очистить историю диалога'
+            Write-Host '  /url <ссылка> — открыть HTTPS-страницу, если это разрешено в менеджере'
+            Write-Host '  /manager      — открыть Dimobox Oolama Manager'
+            Write-Host '  /exit         — закрыть чат'
+            continue
+        }
         if ($promptText -match '^/exit$') { break }
         if ($promptText -match '^/clear$') {
             $history.Clear()
@@ -109,6 +119,14 @@ try {
             $script:PageContext = ''
             $script:PageUrl = ''
             Write-Host 'Диалог очищен.' -ForegroundColor DarkGray
+            continue
+        }
+        if ($promptText -match '^/manager$') {
+            $managerScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Manager.ps1'
+            if (Test-Path -LiteralPath $managerScript) {
+                $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                Start-Process -FilePath $powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -File `"$managerScript`"" | Out-Null
+            } else { Write-Host 'Файл менеджера не найден. Переустановите приложение.' -ForegroundColor Yellow }
             continue
         }
         if ($promptText -match '^/url\s*(.*)$') {
@@ -125,6 +143,10 @@ try {
                 if (-not $script:PageContext) { throw 'В странице не найден текст.' }
                 Write-Host "Текст страницы сохранён в контексте этого чата: $address" -ForegroundColor Green
             } catch { $script:PageContext = ''; $script:PageUrl = ''; Write-Host "Не удалось открыть страницу: $($_.Exception.Message)" -ForegroundColor Red }
+            continue
+        }
+        if ($promptText.StartsWith('/')) {
+            Write-Host 'Неизвестная команда. Введите / или /help для списка команд.' -ForegroundColor Yellow
             continue
         }
 

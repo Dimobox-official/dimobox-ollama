@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Net.Http
@@ -62,6 +62,12 @@ $tabs.TabPages.Add($catalogPage)
 $permissionsPage = New-Object System.Windows.Forms.TabPage
 $permissionsPage.Text = 'Разрешения'
 $tabs.TabPages.Add($permissionsPage)
+
+foreach ($page in @($installedPage, $catalogPage, $permissionsPage)) {
+    $page.UseVisualStyleBackColor = $false
+    $page.BackColor = [System.Drawing.Color]::FromArgb(24, 27, 35)
+    $page.ForeColor = [System.Drawing.Color]::White
+}
 
 $installedList = New-Object System.Windows.Forms.ListBox
 $installedList.Location = New-Object System.Drawing.Point(14, 14)
