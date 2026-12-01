@@ -23,13 +23,13 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
 $obj = Join-Path $dist 'Dimobox-Ollama-Setup.wixobj'
-$msi = Join-Path $dist 'Dimobox-Ollama-Setup-1.0.2-x64.msi'
+$msi = Join-Path $dist 'Dimobox-Ollama-Setup-1.0.3-x64.msi'
 
 Push-Location $root
 try {
     & $candle -nologo -arch x64 -out $obj 'Dimobox-Ollama-Setup.wxs'
     if ($LASTEXITCODE -ne 0) { throw "WiX candle завершился с кодом $LASTEXITCODE." }
-    & $light -nologo -ext WixUIExtension -ext WixUtilExtension -cultures:ru-ru -out $msi $obj
+    & $light -nologo -ext WixUIExtension -ext WixUtilExtension -cultures:ru-ru -b $root -out $msi $obj
     if ($LASTEXITCODE -ne 0) { throw "WiX light завершился с кодом $LASTEXITCODE." }
 } finally { Pop-Location }
 
