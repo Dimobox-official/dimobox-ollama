@@ -13,6 +13,19 @@ if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Net.Http
+try {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class DimoboxSetupDpi {
+ [DllImport("user32.dll", SetLastError=true)] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+ [DllImport("shcore.dll", SetLastError=true)] public static extern int SetProcessDpiAwareness(int value);
+ [DllImport("user32.dll", SetLastError=true)] public static extern bool SetProcessDPIAware();
+ public static bool Enable(){try{if(SetProcessDpiAwarenessContext(new IntPtr(-4)))return true;}catch{}try{if(SetProcessDpiAwareness(2)==0)return true;}catch{}try{return SetProcessDPIAware();}catch{return false;}}
+}
+'@ -ErrorAction SilentlyContinue
+    [void][DimoboxSetupDpi]::Enable()
+} catch { }
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $script:Models = @(
@@ -62,13 +75,13 @@ function Find-Ollama {
 
 function New-OllamaShortcut([string]$Path, [string]$Model, [string]$Description) {
     if (-not $script:OllamaExe) { return }
-    $chatScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat.ps1'
+    $managerScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Manager.ps1'
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($Path)
     $shortcut.TargetPath = $powershell
-    $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$chatScript`" -Model $Model"
-    $shortcut.WorkingDirectory = Split-Path -Parent $script:OllamaExe
+    $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$managerScript`""
+    $shortcut.WorkingDirectory = $PSScriptRoot
     $shortcut.Description = $Description
     $icon = Join-Path $PSScriptRoot 'Dimobox-Ollama.ico'
     if (Test-Path -LiteralPath $icon) { $shortcut.IconLocation = "$icon,0" } else { $shortcut.IconLocation = "$($script:OllamaExe),0" }
@@ -83,6 +96,8 @@ $form.Size = New-Object System.Drawing.Size(620, 735)
 $form.MinimumSize = New-Object System.Drawing.Size(620, 735)
 $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+$form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
+$form.AutoScaleDimensions = New-Object System.Drawing.SizeF(96, 96)
 $form.BackColor = [System.Drawing.Color]::FromArgb(24, 27, 35)
 $form.ForeColor = [System.Drawing.Color]::White
 
@@ -360,9 +375,9 @@ function Complete-Installation([object[]]$Results) {
     $programs = [Environment]::GetFolderPath('Programs')
     $firstShortcut = $null
     $index = 0
-    foreach ($result in $Results) {
-        $shortcutName = if ($index -eq 0) { 'Dimobox Ollama.lnk' } else { "Dimobox Ollama - $($result.Tag.Replace(':','-')).lnk" }
-        $description = "Открыть чат $($result.Tag)"
+    foreach ($result in @($firstResult)) {
+        $shortcutName = 'Dimobox Oolama Manager.lnk'
+        $description = 'Открыть графический чат и менеджер моделей'
         if ($desktopCheck.Checked) {
             $desktopPath = Join-Path $desktop $shortcutName
             New-OllamaShortcut $desktopPath $result.ChatModel $description
@@ -390,11 +405,11 @@ function Complete-Installation([object[]]$Results) {
             [System.Windows.Forms.MessageBox]::Show('Ярлык выделен в Проводнике. Щёлкните по нему правой кнопкой и выберите «Закрепить на панели задач» (если этот пункт доступен в вашей версии Windows).', 'Закрепление ярлыка') | Out-Null
         }
     }
-    Set-Status "Готово. Открываю чат на модели $($firstResult.Tag)…"
-    $chatScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat.ps1'
+    Set-Status "Готово. Открываю графический менеджер…"
+    $managerScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Manager.ps1'
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    if (Test-Path -LiteralPath $chatScript) {
-        $null = Start-Process -FilePath $powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$chatScript`" -Model $($firstResult.ChatModel)"
+    if (Test-Path -LiteralPath $managerScript) {
+        $null = Start-Process -FilePath $powershell -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -File `"$managerScript`""
     } else {
         $null = Start-Process -FilePath $script:OllamaExe -ArgumentList "run $($firstResult.ChatModel) --think=false --hidethinking"
     }

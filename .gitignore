@@ -2,3 +2,4 @@ dist/
 .tools/
 *.wixobj
 *.wixpdb
+*.log
