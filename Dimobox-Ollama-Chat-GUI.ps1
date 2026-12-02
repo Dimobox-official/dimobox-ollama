@@ -53,6 +53,7 @@ $script:FirstUserStart=-1
 $script:LastUserStart=-1
 $script:ActiveChatThemeKey='dark'
 $script:PendingEdits=@()
+$script:TranscriptContextSelection=''
 $script:PluginApi=$null
 New-Item -ItemType Directory -Path $script:DataRoot -Force | Out-Null
 
@@ -136,6 +137,37 @@ $pathLabel.Anchor='Top,Left,Right';$pathLabel.AutoEllipsis=$true;$pathLabel.Fore
 $transcript=New-Object System.Windows.Forms.RichTextBox;$transcript.Dock='Fill';$transcript.ReadOnly=$true
 $transcript.BackColor=[System.Drawing.Color]::FromArgb(24,25,28);$transcript.ForeColor=[System.Drawing.Color]::FromArgb(235,235,238)
 $transcript.BorderStyle='None';$transcript.Font=New-Object System.Drawing.Font('Segoe UI',11);$transcript.DetectUrls=$true
+$script:TranscriptContextMenu=New-Object System.Windows.Forms.ContextMenuStrip
+$script:CopySelectedTextItem=$script:TranscriptContextMenu.Items.Add('Копировать выделенное')
+$script:AskAboutSelectedTextItem=$script:TranscriptContextMenu.Items.Add('Спросить у модели…')
+$script:QuoteSelectedTextItem=$script:TranscriptContextMenu.Items.Add('Вставить цитату в поле ввода')
+$transcript.ContextMenuStrip=$script:TranscriptContextMenu
+$transcript.Add_MouseDown({
+ if($_.Button -eq [System.Windows.Forms.MouseButtons]::Right){
+  $characterIndex=$transcript.GetCharIndexFromPosition($_.Location);$selectionStart=$transcript.SelectionStart;$selectionEnd=$selectionStart+$transcript.SelectionLength
+  if($transcript.SelectionLength -gt 0 -and $characterIndex -ge $selectionStart -and $characterIndex -le $selectionEnd){$script:TranscriptContextSelection=$transcript.SelectedText.TrimEnd([char[]]@([char]13,[char]10))}else{$script:TranscriptContextSelection=''}
+ }
+})
+$script:TranscriptContextMenu.Add_Opening({
+ $hasSelection=-not [string]::IsNullOrWhiteSpace($script:TranscriptContextSelection)
+ $script:CopySelectedTextItem.Enabled=$hasSelection;$script:AskAboutSelectedTextItem.Enabled=$hasSelection -and -not $script:Busy;$script:QuoteSelectedTextItem.Enabled=$hasSelection
+ if(-not $hasSelection){$_.Cancel=$true}
+})
+$script:CopySelectedTextItem.Add_Click({
+ try{if(-not [string]::IsNullOrEmpty($script:TranscriptContextSelection)){[System.Windows.Forms.Clipboard]::SetText($script:TranscriptContextSelection);$status.Text='Выделенный фрагмент скопирован.'}}catch{$status.Text='Не удалось скопировать: '+$_.Exception.Message}
+})
+$script:QuoteSelectedTextItem.Add_Click({
+ if([string]::IsNullOrWhiteSpace($script:TranscriptContextSelection)){return}
+ $quoted=($script:TranscriptContextSelection -split "`r?`n"|ForEach-Object {'> '+$_}) -join "`r`n"
+ Insert-ComposerText ($quoted+"`r`n");$status.Text='Цитата добавлена в поле ввода.'
+})
+$script:AskAboutSelectedTextItem.Add_Click({
+ if([string]::IsNullOrWhiteSpace($script:TranscriptContextSelection)){return}
+ $selected=$script:TranscriptContextSelection;$suffix=''
+ if($selected.Length -gt 12000){$selected=$selected.Substring(0,12000);$suffix="`r`n> [Фрагмент сокращён до 12 000 символов]"}
+ $quoted=($selected -split "`r?`n"|ForEach-Object {'> '+$_}) -join "`r`n"
+ Insert-ComposerText ("Объясни этот фрагмент:`r`n$quoted$suffix`r`n");$status.Text='Вопрос подготовлен — проверь текст и нажми Enter для отправки.'
+})
 $main.Controls.Add($transcript)
 $bottom=New-Object System.Windows.Forms.Panel;$bottom.Dock='Bottom';$bottom.Height=176;$bottom.BackColor=[System.Drawing.Color]::FromArgb(24,25,28);$main.Controls.Add($bottom)
 $attachedLabel=New-Object System.Windows.Forms.Label;$attachedLabel.Text='Файлы не прикреплены';$attachedLabel.Location=New-Object System.Drawing.Point(25,6);$attachedLabel.Size=New-Object System.Drawing.Size(500,22)
@@ -224,6 +256,7 @@ function Set-ChatTheme([string]$Key){
  foreach($label in @($brand,$modelLabel,$themeLabel)){$label.ForeColor=$fg};$historyLabel.ForeColor=$muted
  foreach($label in @($credit,$pathLabel,$attachedLabel,$status)){$label.ForeColor=$muted}
  $slashList.BackColor=$surface;$slashList.ForeColor=$fg;$sessionSearch.BackColor=$surface;$sessionSearch.ForeColor=$fg;$menu.BackColor=$side;$menu.ForeColor=$fg
+ $script:TranscriptContextMenu.BackColor=$surface;$script:TranscriptContextMenu.ForeColor=$fg;foreach($item in $script:TranscriptContextMenu.Items){$item.BackColor=$surface;$item.ForeColor=$fg}
 }
 function Save-ThemeSetting([string]$Key){
  $settings=@{}
@@ -248,6 +281,10 @@ function Add-TranscriptLine([string]$Speaker,[string]$Text){
  $transcript.SelectionColor=if($isAssistant){$foreground}else{[System.Drawing.Color]::FromArgb(210,212,218)}
  $bodyFontSize=if($isAssistant){12}else{11};$transcript.SelectionFont=New-Object System.Drawing.Font('Segoe UI',$bodyFontSize)
  $transcript.AppendText("$Text`r`n`r`n");$transcript.SelectionStart=$transcript.TextLength;$transcript.ScrollToCaret()
+}
+function Insert-ComposerText([string]$Text){
+ $current=$inputBox.Text;$start=[math]::Max(0,[math]::Min($inputBox.SelectionStart,$current.Length));$selectionLength=[math]::Max(0,[math]::Min($inputBox.SelectionLength,$current.Length-$start))
+ $inputBox.Text=$current.Substring(0,$start)+$Text+$current.Substring($start+$selectionLength);$inputBox.SelectionStart=$start+$Text.Length;$inputBox.SelectionLength=0;$inputBox.Focus()
 }
 
 function Show-ThinkingIndicator {
@@ -391,7 +428,7 @@ function Get-ExternalBytes([string]$Url,[long]$MaximumBytes){
   $hostName=$uri.DnsSafeHost.ToLowerInvariant();if($hostName -in @('localhost','localhost.localdomain') -or $hostName.EndsWith('.local')){throw 'Локальные адреса заблокированы.'}
   try{$ipLiteral=$null;if([System.Net.IPAddress]::TryParse($hostName,[ref]$ipLiteral)){$addresses=@($ipLiteral)}else{$addresses=@([System.Net.Dns]::GetHostAddresses($hostName))}}catch{throw 'Не удалось проверить адрес сайта.'}
   foreach($ip in $addresses){if($ip.IsIPv4MappedToIPv6){$ip=$ip.MapToIPv4()};$bytes=$ip.GetAddressBytes();$blocked=$ip.IsLoopback -or $ip.IsIPv6LinkLocal -or $ip.IsIPv6SiteLocal -or $ip.IsIPv6Multicast;if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6){$blocked=$blocked -or (($bytes[0] -band 0xfe) -eq 0xfc)};if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork){$blocked=$blocked -or $bytes[0] -eq 0 -or $bytes[0] -eq 10 -or $bytes[0] -eq 127 -or $bytes[0] -ge 224 -or ($bytes[0] -eq 169 -and $bytes[1] -eq 254) -or ($bytes[0] -eq 172 -and $bytes[1] -ge 16 -and $bytes[1] -le 31) -or ($bytes[0] -eq 192 -and $bytes[1] -eq 168) -or ($bytes[0] -eq 100 -and $bytes[1] -ge 64 -and $bytes[1] -le 127)};if($blocked){throw 'Локальные и частные IP-адреса заблокированы.'}}
-  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.21');$response=$null
+  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.22');$response=$null
   try{$response=$client.SendAsync($request,[System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult();$code=[int]$response.StatusCode
    if($code -in @(301,302,303,307,308)){if($hop -ge 5 -or -not $response.Headers.Location){throw 'Слишком много перенаправлений.'};$next=$response.Headers.Location;if(-not $next.IsAbsoluteUri){$next=[Uri]::new($uri,$next)};$currentUrl=$next.AbsoluteUri;continue}
    $null=$response.EnsureSuccessStatusCode();if($response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -gt $MaximumBytes){throw 'Ответ сайта превышает установленный лимит размера.'}
