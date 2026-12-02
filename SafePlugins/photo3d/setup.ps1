@@ -1,4 +1,4 @@
-# Установка TripoSR для плагина photo3d. Запустить один раз: powershell -File setup.ps1
+﻿# Установка TripoSR для плагина photo3d. Запустить один раз: powershell -File setup.ps1
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
