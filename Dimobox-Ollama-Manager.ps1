@@ -65,76 +65,411 @@ $script:Catalog = @(
     [pscustomobject]@{Tag='gemma4:26b'; Size='16–19 ГБ'; Ram='40+'; Display='gemma4:26b  |  16–19 ГБ  |  ОЗУ 40+'},
     [pscustomobject]@{Tag='qwen3.5:35b'; Size='22 ГБ'; Ram='40+'; Display='qwen3.5:35b  |  22 ГБ  |  ОЗУ 40+'}
 )
+$script:AnimatedButtons=New-Object 'System.Collections.Generic.List[object]'
+$script:FieldPanels=New-Object 'System.Collections.Generic.List[object]'
+$script:PanelsBase=New-Object 'System.Collections.Generic.List[object]'
+$script:LabelsText=New-Object 'System.Collections.Generic.List[object]'
+$script:LabelsMuted=New-Object 'System.Collections.Generic.List[object]'
+$script:ChecksThemed=New-Object 'System.Collections.Generic.List[object]'
+$script:FooterLinks=@()
+$script:ManagerTheme='dark'
+
+$script:UiFontFamily=$null
+foreach($fontName in @('Segoe UI Variable Text','Segoe UI')){try{$script:UiFontFamily=New-Object System.Drawing.FontFamily($fontName);break}catch{}}
+if(-not $script:UiFontFamily){$script:UiFontFamily=[System.Drawing.FontFamily]::GenericSansSerif}
+$script:UiFontFamilySemi=$null
+foreach($fontName in @('Segoe UI Variable Semibold','Segoe UI Semibold')){try{$script:UiFontFamilySemi=New-Object System.Drawing.FontFamily($fontName);break}catch{}}
+$script:HasSemiFont=($null -ne $script:UiFontFamilySemi)
+if(-not $script:HasSemiFont){$script:UiFontFamilySemi=$script:UiFontFamily}
+
+function New-UiFont([float]$Size,[bool]$Semibold=$false){
+ if($Semibold){
+  if($script:HasSemiFont){return (New-Object System.Drawing.Font($script:UiFontFamilySemi,$Size,[System.Drawing.FontStyle]::Regular))}
+  return (New-Object System.Drawing.Font($script:UiFontFamily,$Size,[System.Drawing.FontStyle]::Bold))
+ }
+ return (New-Object System.Drawing.Font($script:UiFontFamily,$Size,[System.Drawing.FontStyle]::Regular))
+}
+function ConvertFrom-HexColor([string]$Hex){ return [System.Drawing.ColorTranslator]::FromHtml($Hex) }
+function Get-BlendColor([System.Drawing.Color]$A,[System.Drawing.Color]$B,[double]$T){
+ if($T -lt 0){$T=0};if($T -gt 1){$T=1}
+ return [System.Drawing.Color]::FromArgb([int]($A.R+($B.R-$A.R)*$T),[int]($A.G+($B.G-$A.G)*$T),[int]($A.B+($B.B-$A.B)*$T))
+}
+function Get-Palette([string]$Key){
+ $theme=$script:Themes|Where-Object Key -eq $Key|Select-Object -First 1
+ if(-not $theme){$theme=$script:Themes[0]}
+ $base=ConvertFrom-HexColor $theme.Base;$side=ConvertFrom-HexColor $theme.Side;$surface=ConvertFrom-HexColor $theme.Surface
+ $inputColor=ConvertFrom-HexColor $theme.Input;$text=ConvertFrom-HexColor $theme.Text;$muted=ConvertFrom-HexColor $theme.Muted;$accent=ConvertFrom-HexColor $theme.Accent
+ return @{
+  Base=$base;Side=$side;Surface=$surface;Input=$inputColor;Text=$text;Muted=$muted;Accent=$accent
+  Border=(Get-BlendColor $surface $text 0.14)
+  Hover=(Get-BlendColor $surface $text 0.09)
+  AccentSoft=(Get-BlendColor $accent ([System.Drawing.Color]::White) 0.28)
+ }
+}
+function Apply-UiPalette($Palette){
+ if(-not $script:Ui){$script:Ui=@{}}
+ foreach($paletteKey in $Palette.Keys){$script:Ui[$paletteKey]=$Palette[$paletteKey]}
+}
+Apply-UiPalette (Get-Palette 'dark')
+$script:ThemeAnim=$null
+$script:ThemeTransitionReady=$false
+$script:HoverAnims=New-Object 'System.Collections.Generic.List[object]'
+$script:FocusAnims=New-Object 'System.Collections.Generic.List[object]'
+$script:FxTimer=New-Object System.Windows.Forms.Timer
+$script:FxTimer.Interval=20
+$script:FxTimer.Add_Tick({
+ $stillAnimating=$false
+ if($script:ThemeAnim){
+  $anim=$script:ThemeAnim;$anim.Step++
+  $t=[math]::Min(1.0,$anim.Step/10.0);$t=$t*$t*(3-2*$t)
+  $palette=@{}
+  foreach($k in $anim.Target.Keys){$palette[$k]=Get-BlendColor ([System.Drawing.Color]$anim.Start[$k]) ([System.Drawing.Color]$anim.Target[$k]) $t}
+  try{Apply-ManagerPalette $palette}catch{}
+  if($anim.Step -ge 10){$script:ThemeAnim=$null}else{$stillAnimating=$true}
+ }
+ for($i=$script:HoverAnims.Count-1;$i -ge 0;$i--){
+  $h=$script:HoverAnims[$i]
+  $next=$h.Alpha+($h.Target-$h.Alpha)*0.35
+  if([math]::Abs($next-$h.Target) -lt 0.05){$next=$h.Target}
+  $h.Alpha=$next
+  if($h.List -and -not $h.List.IsDisposed){$h.List.Invalidate()}
+  if($next -eq $h.Target){$script:HoverAnims.RemoveAt($i)}else{$stillAnimating=$true}
+ }
+ for($i=$script:FocusAnims.Count-1;$i -ge 0;$i--){
+  $f=$script:FocusAnims[$i]
+  $next=$f.Alpha+($f.Target-$f.Alpha)*0.35
+  if([math]::Abs($next-$f.Target) -lt 0.05){$next=$f.Target}
+  $f.Alpha=$next
+  if($f.Panel -and -not $f.Panel.IsDisposed){$f.Panel.Invalidate()}
+  if($next -eq $f.Target){$script:FocusAnims.RemoveAt($i)}else{$stillAnimating=$true}
+ }
+ if(-not $stillAnimating){$script:FxTimer.Stop()}
+})
+function Start-ThemeTransition($Target){
+ $snapshot=@{};foreach($snapKey in $script:Ui.Keys){$snapshot[$snapKey]=$script:Ui[$snapKey]}
+ $script:ThemeAnim=@{Start=$snapshot;Target=$Target;Step=0}
+ $script:FxTimer.Start()
+}
+function Register-HoverAnim($State){
+ if(-not $script:HoverAnims.Contains($State)){[void]$script:HoverAnims.Add($State)}
+ $script:FxTimer.Start()
+}
+function Register-FocusAnim($State){
+ if(-not $script:FocusAnims.Contains($State)){[void]$script:FocusAnims.Add($State)}
+ $script:FxTimer.Start()
+}
+
+function New-RoundedPath([System.Drawing.Rectangle]$Rect,[int]$Radius){
+ $path=New-Object System.Drawing.Drawing2D.GraphicsPath;$diam=[math]::Min($Radius*2,[math]::Min($Rect.Width,$Rect.Height))
+ if($diam -lt 2){$path.AddRectangle($Rect);return $path}
+ $path.AddArc($Rect.X,$Rect.Y,$diam,$diam,180,90);$path.AddArc($Rect.Right-$diam,$Rect.Y,$diam,$diam,270,90)
+ $path.AddArc($Rect.Right-$diam,$Rect.Bottom-$diam,$diam,$diam,0,90);$path.AddArc($Rect.X,$Rect.Bottom-$diam,$diam,$diam,90,90);$path.CloseFigure();return $path
+}
+function Set-ManagerButtonShape([System.Windows.Forms.Button]$Button,[int]$Radius){
+ $Button.FlatStyle=[System.Windows.Forms.FlatStyle]::Flat;$Button.UseVisualStyleBackColor=$false;$Button.FlatAppearance.BorderSize=0;$Button.Cursor=[System.Windows.Forms.Cursors]::Hand
+ $state=@{Radius=$Radius;Button=$Button}
+ $resize={
+  $target=$state.Button;$rect=New-Object System.Drawing.Rectangle(0,0,$target.ClientSize.Width,$target.ClientSize.Height)
+  if($rect.Width -lt 2 -or $rect.Height -lt 2){return}
+  $path=New-RoundedPath $rect $state.Radius;$region=New-Object System.Drawing.Region($path);$path.Dispose();$old=$target.Region;$target.Region=$region;if($old){$old.Dispose()}
+ }.GetNewClosure()
+ $Button.Add_SizeChanged($resize);&$resize
+}
+function Get-UiButtonForeColor([string]$Role){
+ switch($Role){
+  'accent'{return [System.Drawing.Color]::White}
+  'tabActive'{return [System.Drawing.Color]::White}
+  'danger'{return (Get-BlendColor $script:Ui.Text ([System.Drawing.Color]::FromArgb(235,110,110)) 0.6)}
+  'tab'{return $script:Ui.Muted}
+  default{return $script:Ui.Text}
+ }
+}
+function Get-UiButtonColor($Entry,[string]$State){
+ $ui=$script:Ui
+ switch($Entry.Role){
+  'accent'{$base=$ui.Accent;$hover=Get-BlendColor $ui.Accent ([System.Drawing.Color]::White) 0.16;$press=Get-BlendColor $ui.Accent ([System.Drawing.Color]::Black) 0.20;break}
+  'tabActive'{$base=$ui.Accent;$hover=Get-BlendColor $ui.Accent ([System.Drawing.Color]::White) 0.10;$press=Get-BlendColor $ui.Accent ([System.Drawing.Color]::Black) 0.15;break}
+  'danger'{$base=$ui.Surface;$hover=Get-BlendColor $ui.Surface ([System.Drawing.Color]::FromArgb(224,86,86)) 0.35;$press=Get-BlendColor $ui.Surface ([System.Drawing.Color]::FromArgb(224,86,86)) 0.55;break}
+  'tab'{$base=$ui.Base;$hover=$ui.Hover;$press=Get-BlendColor $ui.Base ([System.Drawing.Color]::Black) 0.12;break}
+  default{$base=$ui.Surface;$hover=$ui.Hover;$press=Get-BlendColor $ui.Surface ([System.Drawing.Color]::Black) 0.14}
+ }
+ if(-not $Entry.Button.Enabled){return (Get-BlendColor $base $ui.Base 0.5)}
+ switch($State){'hover'{return $hover}'press'{return $press}default{return $base}}
+}
+$script:AnimTimer=New-Object System.Windows.Forms.Timer
+$script:AnimTimer.Interval=16
+$script:AnimTimer.Add_Tick({
+ $stillAnimating=$false
+ foreach($entry in $script:AnimatedButtons.ToArray()){
+  $button=$entry.Button
+  if($button.IsDisposed){continue}
+  $current=$button.BackColor;$target=$entry.Target
+  if($current.ToArgb() -ne $target.ToArgb()){
+   $r=[math]::Min(255,[math]::Max(0,[int]($current.R+($target.R-$current.R)*0.38)))
+   $g=[math]::Min(255,[math]::Max(0,[int]($current.G+($target.G-$current.G)*0.38)))
+   $b=[math]::Min(255,[math]::Max(0,[int]($current.B+($target.B-$current.B)*0.38)))
+   if(([math]::Abs($r-$target.R)+[math]::Abs($g-$target.G)+[math]::Abs($b-$target.B)) -lt 9){$r=$target.R;$g=$target.G;$b=$target.B}
+   $color=[System.Drawing.Color]::FromArgb($r,$g,$b)
+   try{$button.BackColor=$color;$button.FlatAppearance.MouseOverBackColor=$color;$button.FlatAppearance.MouseDownBackColor=$color}catch{}
+   $stillAnimating=$true
+  }
+ }
+ if(-not $stillAnimating){$script:AnimTimer.Stop()}
+})
+function Register-UiButton([System.Windows.Forms.Button]$Button,[string]$Role='surface',[int]$Radius=9){
+ Set-ManagerButtonShape $Button $Radius
+ $entry=[pscustomobject]@{Button=$Button;Role=$Role;Target=[System.Drawing.Color]::Empty}
+ $entry.Target=Get-UiButtonColor $entry 'base'
+ $Button.BackColor=$entry.Target
+ $Button.FlatAppearance.MouseOverBackColor=$entry.Target
+ $Button.FlatAppearance.MouseDownBackColor=$entry.Target
+ $Button.ForeColor=Get-UiButtonForeColor $Role
+ [void]$script:AnimatedButtons.Add($entry)
+ $state=@{Entry=$entry;Radius=$Radius}
+ $uiPal=$script:Ui
+ $animTimerLocal=$script:AnimTimer
+ $Button.Add_MouseEnter({$e=$state.Entry;if($e.Button.Enabled){$e.Target=Get-UiButtonColor $e 'hover';$animTimerLocal.Start()}}.GetNewClosure())
+ $Button.Add_MouseLeave({$e=$state.Entry;$e.Target=Get-UiButtonColor $e 'base';$animTimerLocal.Start()}.GetNewClosure())
+ $Button.Add_MouseDown({$e=$state.Entry;if($e.Button.Enabled -and $_.Button -eq [System.Windows.Forms.MouseButtons]::Left){$e.Target=Get-UiButtonColor $e 'press';$animTimerLocal.Start()}}.GetNewClosure())
+ $Button.Add_MouseUp({$e=$state.Entry;if($e.Button.Enabled){$e.Target=Get-UiButtonColor $e 'hover';$animTimerLocal.Start()}}.GetNewClosure())
+ $Button.Add_EnabledChanged({$e=$state.Entry;$e.Target=Get-UiButtonColor $e 'base';try{$e.Button.BackColor=$e.Target;$e.Button.FlatAppearance.MouseOverBackColor=$e.Target;$e.Button.FlatAppearance.MouseDownBackColor=$e.Target}catch{}}.GetNewClosure())
+ if($Role -eq 'surface'){
+  $Button.Add_Paint({
+   param($sender,$eventArgs)
+   $rect=$sender.ClientRectangle;$rect.Width-=1;$rect.Height-=1
+   if($rect.Width -lt 2 -or $rect.Height -lt 2){return}
+   $path=New-RoundedPath $rect $state.Radius
+   $pen=New-Object System.Drawing.Pen($uiPal.Border,1)
+   try{$eventArgs.Graphics.SmoothingMode=[System.Drawing.Drawing2D.SmoothingMode]::AntiAlias;$eventArgs.Graphics.DrawPath($pen,$path)}finally{$pen.Dispose();$path.Dispose()}
+  }.GetNewClosure())
+ }
+}
+function Update-UiButtonTheme{
+ foreach($entry in $script:AnimatedButtons.ToArray()){
+  if($entry.Button.IsDisposed){continue}
+  $entry.Button.ForeColor=Get-UiButtonForeColor $entry.Role
+  $entry.Target=Get-UiButtonColor $entry 'base'
+  try{$entry.Button.BackColor=$entry.Target;$entry.Button.FlatAppearance.MouseOverBackColor=$entry.Target;$entry.Button.FlatAppearance.MouseDownBackColor=$entry.Target}catch{}
+  $entry.Button.Invalidate()
+ }
+}
+function Register-UiComboBox([System.Windows.Forms.ComboBox]$Combo){
+ $Combo.FlatStyle=[System.Windows.Forms.FlatStyle]::Flat
+ $Combo.DrawMode=[System.Windows.Forms.DrawMode]::OwnerDrawFixed
+ $Combo.DropDownStyle=[System.Windows.Forms.ComboBoxStyle]::DropDownList
+ $Combo.IntegralHeight=$false
+ $Combo.ItemHeight=28
+ $uiPal=$script:Ui
+ $Combo.Add_DrawItem({
+  param($sender,$eventArgs)
+  if($eventArgs.Index -lt 0){return}
+  $combo=[System.Windows.Forms.ComboBox]$sender
+  $isEdit=(($eventArgs.State -band [System.Windows.Forms.DrawItemState]::ComboBoxEdit) -eq [System.Windows.Forms.DrawItemState]::ComboBoxEdit)
+  $isSelected=(($eventArgs.State -band [System.Windows.Forms.DrawItemState]::Selected) -eq [System.Windows.Forms.DrawItemState]::Selected) -and -not $isEdit
+  $bg=if($isSelected){Get-BlendColor $uiPal.Surface $uiPal.Accent 0.35}else{$uiPal.Surface}
+  $brush=New-Object System.Drawing.SolidBrush($bg)
+  try{$eventArgs.Graphics.FillRectangle($brush,$eventArgs.Bounds)}finally{$brush.Dispose()}
+  $text=$combo.GetItemText($combo.Items[$eventArgs.Index])
+  $textRect=New-Object System.Drawing.Rectangle(($eventArgs.Bounds.X+9),$eventArgs.Bounds.Y,($eventArgs.Bounds.Width-16),$eventArgs.Bounds.Height)
+  if($isEdit){$textRect.Width=$eventArgs.Bounds.Width-32}
+  [System.Windows.Forms.TextRenderer]::DrawText($eventArgs.Graphics,$text,$combo.Font,$textRect,$uiPal.Text,([System.Windows.Forms.TextFormatFlags]::Left -bor [System.Windows.Forms.TextFormatFlags]::VerticalCenter -bor [System.Windows.Forms.TextFormatFlags]::EndEllipsis))
+  if($isEdit){
+   $cx=$eventArgs.Bounds.Right-17;$cy=$eventArgs.Bounds.Top+[int]($eventArgs.Bounds.Height/2)-2
+   $points=[System.Drawing.Point[]]@((New-Object System.Drawing.Point(($cx-4),$cy)),(New-Object System.Drawing.Point(($cx+4),$cy)),(New-Object System.Drawing.Point($cx,($cy+5))))
+   $arrowBrush=New-Object System.Drawing.SolidBrush($uiPal.Muted)
+   try{$eventArgs.Graphics.SmoothingMode=[System.Drawing.Drawing2D.SmoothingMode]::AntiAlias;$eventArgs.Graphics.FillPolygon($arrowBrush,$points)}finally{$arrowBrush.Dispose()}
+  }
+ }.GetNewClosure())
+}
+function Register-UiListBox([System.Windows.Forms.ListBox]$List,[int]$ItemHeight=36){
+ $List.DrawMode=[System.Windows.Forms.DrawMode]::OwnerDrawFixed
+ $List.ItemHeight=$ItemHeight
+ $List.IntegralHeight=$false
+ $List.BorderStyle=[System.Windows.Forms.BorderStyle]::None
+ $state=@{List=$List;Hover=-1;Alpha=0.0;Target=0.0}
+ $uiPal=$script:Ui
+ $List.Add_DrawItem({
+  param($sender,$eventArgs)
+  if($eventArgs.Index -lt 0){return}
+  $list=$state.List
+  $g=$eventArgs.Graphics
+  $bgBrush=New-Object System.Drawing.SolidBrush($list.BackColor)
+  try{$g.FillRectangle($bgBrush,$eventArgs.Bounds)}finally{$bgBrush.Dispose()}
+  $g.SmoothingMode=[System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+  $isSelected=(($eventArgs.State -band [System.Windows.Forms.DrawItemState]::Selected) -eq [System.Windows.Forms.DrawItemState]::Selected)
+  $bounds=$eventArgs.Bounds
+  $rect=New-Object System.Drawing.Rectangle(($bounds.X+6),($bounds.Y+3),($bounds.Width-12),($bounds.Height-6))
+  if($rect.Width -gt 4 -and $rect.Height -gt 4){
+   $fill=$null
+   if($isSelected){$fill=Get-BlendColor $list.BackColor $uiPal.Accent 0.30}
+   elseif($eventArgs.Index -eq $state.Hover -and $state.Alpha -gt 0){$fill=Get-BlendColor $list.BackColor $uiPal.Hover $state.Alpha}
+   if($fill){
+    $path=New-RoundedPath $rect 8
+    $fillBrush=New-Object System.Drawing.SolidBrush($fill)
+    try{$g.FillPath($fillBrush,$path)}finally{$fillBrush.Dispose();$path.Dispose()}
+   }
+   if($isSelected){
+    $barRect=New-Object System.Drawing.Rectangle(($rect.X+4),($rect.Y+[int]($rect.Height/2)-8),3,16)
+    $barBrush=New-Object System.Drawing.SolidBrush($uiPal.Accent)
+    try{$g.FillRectangle($barBrush,$barRect)}finally{$barBrush.Dispose()}
+   }
+  }
+  $title=$list.GetItemText($list.Items[$eventArgs.Index])
+  $textRect=New-Object System.Drawing.Rectangle(($rect.X+14),$rect.Y,($rect.Width-26),$rect.Height)
+  $font=if($isSelected){New-UiFont 10 $true}else{New-UiFont 10}
+  try{[System.Windows.Forms.TextRenderer]::DrawText($g,$title,$font,$textRect,$uiPal.Text,([System.Windows.Forms.TextFormatFlags]::Left -bor [System.Windows.Forms.TextFormatFlags]::VerticalCenter -bor [System.Windows.Forms.TextFormatFlags]::EndEllipsis))}finally{$font.Dispose()}
+ }.GetNewClosure())
+ $List.Add_MouseMove({
+  $idx=$state.List.IndexFromPoint($_.Location)
+  if($idx -ne $state.Hover){$state.Hover=$idx;$state.Target=if($idx -ge 0){1.0}else{0.0};if($idx -ge 0 -and $state.Alpha -lt 0.2){$state.Alpha=0.2};Register-HoverAnim $state}
+ }.GetNewClosure())
+ $List.Add_MouseLeave({$state.Hover=-1;$state.Target=0.0;Register-HoverAnim $state}.GetNewClosure())
+}
+function New-RoundedField([System.Windows.Forms.Control]$Inner,[int]$Radius=10){
+ $panel=New-Object System.Windows.Forms.Panel
+ $panel.Padding=New-Object System.Windows.Forms.Padding(12,6,12,6)
+ $panel.BackColor=$script:Ui.Input
+ $state=@{Panel=$panel;Radius=$Radius;Focused=$false;Alpha=0.0;Target=0.0}
+ $uiPal=$script:Ui
+ $panel.Add_Paint({
+  $p=$state.Panel;$g=$_.Graphics
+  $rect=$p.ClientRectangle;$rect.Width-=1;$rect.Height-=1
+  if($rect.Width -lt 2 -or $rect.Height -lt 2){return}
+  $g.SmoothingMode=[System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+  $path=New-RoundedPath $rect $state.Radius
+  $brush=New-Object System.Drawing.SolidBrush($uiPal.Input)
+  try{$g.FillPath($brush,$path)}finally{$brush.Dispose()}
+  $penColor=if($state.Alpha -gt 0){Get-BlendColor $uiPal.Border $uiPal.Accent $state.Alpha}else{$uiPal.Border}
+  $pen=New-Object System.Drawing.Pen($penColor,1)
+  try{$g.DrawPath($pen,$path)}finally{$pen.Dispose();$path.Dispose()}
+ }.GetNewClosure())
+ $panel.Add_SizeChanged({
+  $p=$state.Panel;$rect=$p.ClientRectangle
+  if($rect.Width -gt 2 -and $rect.Height -gt 2){
+   $path=New-RoundedPath $rect ($state.Radius+1);$region=New-Object System.Drawing.Region($path);$path.Dispose();$old=$p.Region;$p.Region=$region;if($old){$old.Dispose()}
+  }
+ }.GetNewClosure())
+ $Inner.BorderStyle=[System.Windows.Forms.BorderStyle]::None
+ $Inner.Dock=[System.Windows.Forms.DockStyle]::Fill
+ $Inner.BackColor=$script:Ui.Input
+ $panel.Controls.Add($Inner)
+ $Inner.Add_Enter({$state.Focused=$true;$state.Target=1.0;Register-FocusAnim $state}.GetNewClosure())
+ $Inner.Add_Leave({$state.Focused=$false;$state.Target=0.0;Register-FocusAnim $state}.GetNewClosure())
+ [void]$script:FieldPanels.Add([pscustomobject]@{Panel=$panel;Inner=$Inner})
+ return $panel
+}
+function Update-UiFieldTheme{
+ foreach($field in $script:FieldPanels){
+  $field.Panel.BackColor=$script:Ui.Input;$field.Panel.Invalidate()
+  $field.Inner.BackColor=$script:Ui.Input;$field.Inner.ForeColor=$script:Ui.Text
+ }
+}
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Dimobox Ollama Manager'
 $form.Size = New-Object System.Drawing.Size(1080, 720)
 $form.MinimumSize = New-Object System.Drawing.Size(1000, 680)
 $form.StartPosition = 'CenterScreen'
-$form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+$form.Font = (New-UiFont 10)
 $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
 $form.AutoScaleDimensions = New-Object System.Drawing.SizeF(96, 96)
-$form.BackColor = [System.Drawing.Color]::FromArgb(24, 27, 35)
-$form.ForeColor = [System.Drawing.Color]::White
+$form.BackColor = $script:Ui.Base
+$form.ForeColor = $script:Ui.Text
 $iconPath = Join-Path $PSScriptRoot 'Dimobox-Ollama.ico'
 if (Test-Path -LiteralPath $iconPath) { $form.Icon = [System.Drawing.Icon]::ExtractAssociatedIcon($iconPath) }
 
+$headerPanel = New-Object System.Windows.Forms.Panel
+$headerPanel.Dock = 'Top'; $headerPanel.Height = 74
 $title = New-Object System.Windows.Forms.Label
 $title.Text = 'Dimobox Ollama Manager'
-$title.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 21)
+$title.Font = (New-UiFont 19 $true)
 $title.Location = New-Object System.Drawing.Point(22, 8)
 $title.Size = New-Object System.Drawing.Size(470, 36)
-$form.Controls.Add($title)
+$headerPanel.Controls.Add($title)
 $managerSubtitle = New-Object System.Windows.Forms.Label
 $managerSubtitle.Text = 'МОДЕЛИ  ·  ЧАТ  ·  НАСТРОЙКИ'
-$managerSubtitle.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 8)
-$managerSubtitle.ForeColor = [System.Drawing.Color]::FromArgb(160,162,170)
-$managerSubtitle.Location = New-Object System.Drawing.Point(25, 43)
-$managerSubtitle.Size = New-Object System.Drawing.Size(350, 20)
-$form.Controls.Add($managerSubtitle)
-$themeLabel = New-Object System.Windows.Forms.Label
-$themeLabel.Text = 'Тема'
-$themeLabel.Location = New-Object System.Drawing.Point(790, 22)
-$themeLabel.Size = New-Object System.Drawing.Size(46, 24)
-$themeLabel.Anchor = 'Top,Right'
-$form.Controls.Add($themeLabel)
+$managerSubtitle.Font = (New-UiFont 8 $true)
+$managerSubtitle.Location = New-Object System.Drawing.Point(25, 44)
+$managerSubtitle.Size = New-Object System.Drawing.Size(380, 20)
+$headerPanel.Controls.Add($managerSubtitle)
 $themeBox = New-Object System.Windows.Forms.ComboBox
-$themeBox.DropDownStyle = 'DropDownList'
-$themeBox.Location = New-Object System.Drawing.Point(840, 16)
-$themeBox.Size = New-Object System.Drawing.Size(172, 30)
+$themeBox.Size = New-Object System.Drawing.Size(190, 30)
 $themeBox.Anchor = 'Top,Right'
 $themeBox.DisplayMember = 'Name'
+$themeBox.Font = (New-UiFont 10)
 foreach($theme in $script:Themes){[void]$themeBox.Items.Add($theme)}
-$form.Controls.Add($themeBox)
+Register-UiComboBox $themeBox
+$headerPanel.Controls.Add($themeBox)
+$themeLabel = New-Object System.Windows.Forms.Label
+$themeLabel.Text = 'Тема'
+$themeLabel.Size = New-Object System.Drawing.Size(42, 24)
+$themeLabel.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+$themeLabel.Anchor = 'Top,Right'
+$themeLabel.Font = (New-UiFont 9.5)
+$headerPanel.Controls.Add($themeLabel)
+$headerPanel.Add_SizeChanged({
+ $themeBox.Location = New-Object System.Drawing.Point(($headerPanel.ClientSize.Width - 206), 18)
+ $themeLabel.Location = New-Object System.Drawing.Point(($headerPanel.ClientSize.Width - 252), 21)
+})
+$themeBox.Location = New-Object System.Drawing.Point(874, 18)
+$themeLabel.Location = New-Object System.Drawing.Point(828, 21)
+$headerPanel.Add_Paint({
+ $pen = New-Object System.Drawing.Pen($script:Ui.Border, 1)
+ try { $_.Graphics.DrawLine($pen, 0, ($headerPanel.Height - 1), $headerPanel.Width, ($headerPanel.Height - 1)) } finally { $pen.Dispose() }
+})
+
+$tabBarPanel = New-Object System.Windows.Forms.Panel
+$tabBarPanel.Dock = 'Top'; $tabBarPanel.Height = 48
+$tabBarFlow = New-Object System.Windows.Forms.FlowLayoutPanel
+$tabBarFlow.Dock = 'Fill'
+$tabBarFlow.FlowDirection = [System.Windows.Forms.FlowDirection]::LeftToRight
+$tabBarFlow.WrapContents = $false
+$tabBarFlow.Padding = New-Object System.Windows.Forms.Padding(18, 6, 0, 4)
+$tabBarFlow.Margin = New-Object System.Windows.Forms.Padding(0)
+$tabBarPanel.Controls.Add($tabBarFlow)
+
+$footerPanel = New-Object System.Windows.Forms.Panel
+$footerPanel.Dock = 'Bottom'; $footerPanel.Height = 36
+$footerFlow = New-Object System.Windows.Forms.FlowLayoutPanel
+$footerFlow.Dock = 'Fill'
+$footerFlow.FlowDirection = [System.Windows.Forms.FlowDirection]::LeftToRight
+$footerFlow.WrapContents = $false
+$footerFlow.Padding = New-Object System.Windows.Forms.Padding(20, 8, 0, 0)
+$footerPanel.Controls.Add($footerFlow)
+$authorLabel = New-Object System.Windows.Forms.Label
+$authorLabel.Text = 'Автор: Dimobox'
+$authorLabel.AutoSize = $true
+$authorLabel.Margin = New-Object System.Windows.Forms.Padding(0, 0, 14, 0)
+$footerFlow.Controls.Add($authorLabel)
+$links = @(
+    @{Text='Telegram'; Url='https://t.me/dimobox_official'},
+    @{Text='YouTube'; Url='https://youtube.com/@dimabox_tests?si=kAxgWQBDacU2y_Vq'},
+    @{Text='Boosty'; Url='https://boosty.to/dimobox'}
+)
+foreach ($link in $links) {
+    $linkLabel = New-Object System.Windows.Forms.LinkLabel
+    $linkLabel.Text = $link.Text
+    $linkLabel.AutoSize = $true
+    $linkLabel.Margin = New-Object System.Windows.Forms.Padding(0, 0, 14, 0)
+    $linkUrl = $link.Url
+    $linkLabel.Add_LinkClicked({ Start-Process $linkUrl }.GetNewClosure())
+    $footerFlow.Controls.Add($linkLabel)
+    $script:FooterLinks += $linkLabel
+}
 
 $tabs = New-Object System.Windows.Forms.TabControl
-$tabs.Location = New-Object System.Drawing.Point(20, 68)
-$tabs.Size = New-Object System.Drawing.Size(1040, 576)
-$tabs.Anchor = 'Top,Bottom,Left,Right'
-$tabs.DrawMode = [System.Windows.Forms.TabDrawMode]::OwnerDrawFixed
+$tabs.Dock = 'Fill'
+$tabs.Appearance = [System.Windows.Forms.TabAppearance]::FlatButtons
 $tabs.SizeMode = [System.Windows.Forms.TabSizeMode]::Fixed
-$tabs.ItemSize = New-Object System.Drawing.Size(144, 32)
-$tabs.Add_DrawItem({
-    $currentTheme = $script:Themes | Where-Object Key -eq $script:ManagerTheme | Select-Object -First 1
-    if (-not $currentTheme) { $currentTheme = $script:Themes[0] }
-    $rect = $_.Bounds
-    $isSelected = ($_.Index -eq $tabs.SelectedIndex)
-    $fill = if ($isSelected) { [System.Drawing.ColorTranslator]::FromHtml($currentTheme.Accent) } else { [System.Drawing.ColorTranslator]::FromHtml($currentTheme.Surface) }
-    $ink = [System.Drawing.ColorTranslator]::FromHtml($currentTheme.Text)
-    $brush = New-Object System.Drawing.SolidBrush($fill)
-    try { $_.Graphics.FillRectangle($brush, $rect) } finally { $brush.Dispose() }
-    [System.Windows.Forms.TextRenderer]::DrawText($_.Graphics, $tabs.TabPages[$_.Index].Text, $tabs.Font, $rect, $ink, ([System.Windows.Forms.TextFormatFlags]::HorizontalCenter -bor [System.Windows.Forms.TextFormatFlags]::VerticalCenter))
-}.GetNewClosure())
+$tabs.ItemSize = New-Object System.Drawing.Size(0, 1)
 $form.Controls.Add($tabs)
+$form.Controls.Add($footerPanel)
+$form.Controls.Add($tabBarPanel)
+$form.Controls.Add($headerPanel)
 
 $installedPage = New-Object System.Windows.Forms.TabPage
 $installedPage.Text = 'Установленные'
 $tabs.TabPages.Add($installedPage)
-$installedLabel = New-Object System.Windows.Forms.Label
-$installedLabel.Text = 'Выбери модель и открой её в графическом чате или консоли:'
-$installedLabel.Location = New-Object System.Drawing.Point(14, 12)
-$installedLabel.Size = New-Object System.Drawing.Size(920, 24)
-$installedPage.Controls.Add($installedLabel)
 $catalogPage = New-Object System.Windows.Forms.TabPage
 $catalogPage.Text = 'Установить'
 $tabs.TabPages.Add($catalogPage)
@@ -151,273 +486,451 @@ $tabs.TabPages.Add($pluginStorePage)
 
 foreach ($page in @($installedPage, $catalogPage, $permissionsPage, $pluginsPage, $pluginStorePage)) {
     $page.UseVisualStyleBackColor = $false
-    $page.BackColor = [System.Drawing.Color]::FromArgb(24, 27, 35)
-    $page.ForeColor = [System.Drawing.Color]::White
+    $page.BackColor = $script:Ui.Base
+    $page.ForeColor = $script:Ui.Text
 }
 
+# --- Вкладка «Установленные» ---
+$installedLabel = New-Object System.Windows.Forms.Label
+$installedLabel.Text = 'Выбери модель и открой её в графическом чате или консоли:'
+$installedLabel.Dock = 'Fill'
+$installedLabel.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+$installedLabel.Margin = New-Object System.Windows.Forms.Padding(4, 0, 4, 0)
 $installedList = New-Object System.Windows.Forms.ListBox
-$installedList.Location = New-Object System.Drawing.Point(14, 42)
-$installedList.Size = New-Object System.Drawing.Size(920, 302)
-$installedList.Anchor = 'Top,Bottom,Left,Right'
-$installedList.BackColor = [System.Drawing.Color]::FromArgb(38, 43, 54)
-$installedList.ForeColor = [System.Drawing.Color]::White
+$installedList.Dock = 'Fill'
 $installedList.DisplayMember = 'Display'
-$installedPage.Controls.Add($installedList)
-
+$installedList.Margin = New-Object System.Windows.Forms.Padding(4, 2, 4, 4)
+$installedList.Font = (New-UiFont 10)
+Register-UiListBox $installedList 36
 $refreshButton = New-Object System.Windows.Forms.Button
 $refreshButton.Text = 'Обновить список'
-$refreshButton.Location = New-Object System.Drawing.Point(14, 358)
-$refreshButton.Size = New-Object System.Drawing.Size(150, 36)
-$installedPage.Controls.Add($refreshButton)
+$refreshButton.Size = New-Object System.Drawing.Size(150, 40)
+$refreshButton.Font = (New-UiFont 9.5)
+Register-UiButton $refreshButton 'surface' 9
 $openButton = New-Object System.Windows.Forms.Button
 $openButton.Text = 'Графический чат'
-$openButton.Location = New-Object System.Drawing.Point(206, 358)
-$openButton.Size = New-Object System.Drawing.Size(180, 36)
-$installedPage.Controls.Add($openButton)
+$openButton.Size = New-Object System.Drawing.Size(180, 40)
+$openButton.Font = (New-UiFont 9.5 $true)
 $openButton.AccessibleName = 'Графический чат'
 $openButton.AccessibleDescription = 'Открывает выбранную установленную модель в графическом окне.'
+Register-UiButton $openButton 'accent' 9
 $consoleButton = New-Object System.Windows.Forms.Button
 $consoleButton.Text = 'Чат в консоли'
-$consoleButton.Location = New-Object System.Drawing.Point(444, 358)
-$consoleButton.Size = New-Object System.Drawing.Size(170, 36)
-$installedPage.Controls.Add($consoleButton)
+$consoleButton.Size = New-Object System.Drawing.Size(170, 40)
+$consoleButton.Font = (New-UiFont 9.5)
 $consoleButton.AccessibleName = 'Чат в консоли'
 $consoleButton.AccessibleDescription = 'Открывает выбранную установленную модель в окне PowerShell.'
+Register-UiButton $consoleButton 'surface' 9
 $deleteButton = New-Object System.Windows.Forms.Button
 $deleteButton.Text = 'Удалить модель'
-$deleteButton.Location = New-Object System.Drawing.Point(666, 358)
-$deleteButton.Size = New-Object System.Drawing.Size(170, 36)
-$installedPage.Controls.Add($deleteButton)
-
-# Keep the model list in a flexible middle row and launch actions in a fixed
-# bottom row. This avoids the list covering the buttons on high-DPI displays.
-$installedPage.SuspendLayout()
-foreach($control in @($installedLabel,$installedList,$refreshButton,$openButton,$consoleButton,$deleteButton)){$installedPage.Controls.Remove($control)}
-$installedLayout=New-Object System.Windows.Forms.TableLayoutPanel
-$installedLayout.Dock='Fill'
-$installedLayout.ColumnCount=1
-$installedLayout.RowCount=3
-$installedLayout.Padding=New-Object System.Windows.Forms.Padding(8)
-[void]$installedLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,38)))
-[void]$installedLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent,100)))
-[void]$installedLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute,54)))
-$installedLabel.Dock='Fill';$installedLabel.TextAlign=[System.Drawing.ContentAlignment]::MiddleLeft;$installedLabel.Margin=New-Object System.Windows.Forms.Padding(4,0,4,0)
-$installedList.Dock='Fill';$installedList.Margin=New-Object System.Windows.Forms.Padding(4,0,4,0)
-$installedActions=New-Object System.Windows.Forms.FlowLayoutPanel
-$installedActions.Dock='Fill';$installedActions.FlowDirection=[System.Windows.Forms.FlowDirection]::LeftToRight;$installedActions.WrapContents=$true;$installedActions.Margin=New-Object System.Windows.Forms.Padding(0);$installedActions.Padding=New-Object System.Windows.Forms.Padding(0,6,0,0)
-foreach($button in @($refreshButton,$openButton,$consoleButton,$deleteButton)){$button.Margin=New-Object System.Windows.Forms.Padding(4,0,10,4);$button.Anchor='None';$installedActions.Controls.Add($button)}
-$installedLayout.Controls.Add($installedLabel,0,0)
-$installedLayout.Controls.Add($installedList,0,1)
-$installedLayout.Controls.Add($installedActions,0,2)
+$deleteButton.Size = New-Object System.Drawing.Size(170, 40)
+$deleteButton.Font = (New-UiFont 9.5)
+Register-UiButton $deleteButton 'danger' 9
+$installedLayout = New-Object System.Windows.Forms.TableLayoutPanel
+$installedLayout.Dock = 'Fill'
+$installedLayout.ColumnCount = 1
+$installedLayout.RowCount = 3
+$installedLayout.Padding = New-Object System.Windows.Forms.Padding(14, 12, 14, 12)
+[void]$installedLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 34)))
+[void]$installedLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent, 100)))
+[void]$installedLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 56)))
+$installedActions = New-Object System.Windows.Forms.FlowLayoutPanel
+$installedActions.Dock = 'Fill'; $installedActions.FlowDirection = [System.Windows.Forms.FlowDirection]::LeftToRight
+$installedActions.WrapContents = $true; $installedActions.Margin = New-Object System.Windows.Forms.Padding(0)
+$installedActions.Padding = New-Object System.Windows.Forms.Padding(0, 4, 0, 0)
+foreach ($button in @($refreshButton, $openButton, $consoleButton, $deleteButton)) { $button.Margin = New-Object System.Windows.Forms.Padding(0, 4, 10, 4); $button.Anchor = 'None'; $installedActions.Controls.Add($button) }
+$installedLayout.Controls.Add($installedLabel, 0, 0)
+$installedLayout.Controls.Add($installedList, 0, 1)
+$installedLayout.Controls.Add($installedActions, 0, 2)
 $installedPage.Controls.Add($installedLayout)
-$installedPage.ResumeLayout($true)
 
+# --- Вкладка «Установить» ---
 $catalogLabel = New-Object System.Windows.Forms.Label
 $catalogLabel.Text = 'Отметьте одну или несколько моделей. Можно также ввести тег из каталога Ollama.'
-$catalogLabel.Location = New-Object System.Drawing.Point(14, 12)
-$catalogLabel.Size = New-Object System.Drawing.Size(920, 28)
-$catalogPage.Controls.Add($catalogLabel)
+$catalogLabel.Dock = 'Fill'
+$catalogLabel.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+$catalogLabel.Margin = New-Object System.Windows.Forms.Padding(4, 0, 4, 0)
 $catalogList = New-Object System.Windows.Forms.CheckedListBox
 $catalogList.CheckOnClick = $true
 $catalogList.IntegralHeight = $false
 $catalogList.HorizontalScrollbar = $true
-$catalogList.Location = New-Object System.Drawing.Point(14, 43)
-$catalogList.Size = New-Object System.Drawing.Size(920, 270)
-$catalogList.Anchor = 'Top,Bottom,Left,Right'
-$catalogList.BackColor = [System.Drawing.Color]::FromArgb(38, 43, 54)
-$catalogList.ForeColor = [System.Drawing.Color]::White
+$catalogList.Dock = 'Fill'
+$catalogList.Margin = New-Object System.Windows.Forms.Padding(4, 2, 4, 6)
+$catalogList.Font = (New-UiFont 10)
+$catalogList.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
 foreach ($item in $script:Catalog) { [void]$catalogList.Items.Add($item.Display) }
-$catalogPage.Controls.Add($catalogList)
 $customLabel = New-Object System.Windows.Forms.Label
 $customLabel.Text = 'Свой тег:'
-$customLabel.Location = New-Object System.Drawing.Point(14, 322)
-$customLabel.Size = New-Object System.Drawing.Size(85, 25)
-$catalogPage.Controls.Add($customLabel)
+$customLabel.Dock = 'Fill'
+$customLabel.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+$customLabel.Margin = New-Object System.Windows.Forms.Padding(4, 0, 0, 0)
 $customTag = New-Object System.Windows.Forms.TextBox
-$customTag.Location = New-Object System.Drawing.Point(100, 319)
-$customTag.Size = New-Object System.Drawing.Size(550, 28)
-$customTag.BackColor = [System.Drawing.Color]::FromArgb(38, 43, 54)
-$customTag.ForeColor = [System.Drawing.Color]::White
-$catalogPage.Controls.Add($customTag)
+$customTag.Font = (New-UiFont 10)
+$customTagField = New-RoundedField $customTag 10
+$customTagField.Dock = 'Fill'; $customTagField.Margin = New-Object System.Windows.Forms.Padding(0, 2, 10, 2)
 $installButton = New-Object System.Windows.Forms.Button
 $installButton.Text = 'Скачать и подготовить'
-$installButton.Location = New-Object System.Drawing.Point(680, 316)
-$installButton.Size = New-Object System.Drawing.Size(254, 34)
-$catalogPage.Controls.Add($installButton)
+$installButton.Dock = 'Fill'
+$installButton.Margin = New-Object System.Windows.Forms.Padding(0, 2, 0, 2)
+$installButton.Font = (New-UiFont 9.5 $true)
+Register-UiButton $installButton 'accent' 9
+$customRow = New-Object System.Windows.Forms.TableLayoutPanel
+$customRow.Dock = 'Fill'; $customRow.ColumnCount = 3; $customRow.RowCount = 1
+$customRow.Margin = New-Object System.Windows.Forms.Padding(0)
+[void]$customRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute, 80)))
+[void]$customRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, 100)))
+[void]$customRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute, 260)))
+$customRow.Controls.Add($customLabel, 0, 0)
+$customRow.Controls.Add($customTagField, 1, 0)
+$customRow.Controls.Add($installButton, 2, 0)
 $installProgress = New-Object System.Windows.Forms.ProgressBar
-$installProgress.Location = New-Object System.Drawing.Point(14, 365)
-$installProgress.Size = New-Object System.Drawing.Size(920, 18)
-$installProgress.Anchor = 'Bottom,Left,Right'
+$installProgress.Dock = 'Fill'
+$installProgress.Margin = New-Object System.Windows.Forms.Padding(4, 4, 4, 0)
 $installPageProgress = $installProgress
-$catalogPage.Controls.Add($installProgress)
 $installStatus = New-Object System.Windows.Forms.Label
 $installStatus.Text = 'Модели хранятся локально. Другие модели останутся установленными.'
-$installStatus.Location = New-Object System.Drawing.Point(14, 388)
-$installStatus.Size = New-Object System.Drawing.Size(920, 38)
-$installStatus.Anchor = 'Bottom,Left,Right'
-$catalogPage.Controls.Add($installStatus)
+$installStatus.Dock = 'Fill'
+$installStatus.AutoEllipsis = $true
+$installStatus.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+$installStatus.Margin = New-Object System.Windows.Forms.Padding(4, 2, 4, 0)
+$catalogLayout = New-Object System.Windows.Forms.TableLayoutPanel
+$catalogLayout.Dock = 'Fill'
+$catalogLayout.ColumnCount = 1
+$catalogLayout.RowCount = 5
+$catalogLayout.Padding = New-Object System.Windows.Forms.Padding(14, 12, 14, 12)
+[void]$catalogLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 32)))
+[void]$catalogLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent, 100)))
+[void]$catalogLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 46)))
+[void]$catalogLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 26)))
+[void]$catalogLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 32)))
+$catalogLayout.Controls.Add($catalogLabel, 0, 0)
+$catalogLayout.Controls.Add($catalogList, 0, 1)
+$catalogLayout.Controls.Add($customRow, 0, 2)
+$catalogLayout.Controls.Add($installProgress, 0, 3)
+$catalogLayout.Controls.Add($installStatus, 0, 4)
+$catalogPage.Controls.Add($catalogLayout)
 
+# --- Вкладка «Разрешения» ---
+$allowAllCheck = New-Object System.Windows.Forms.CheckBox
+$allowAllCheck.Text = 'РАЗРЕШИТЬ АБСОЛЮТНО ВСЁ: все разрешения и автоподтверждения одним переключателем'
 $folderCheck = New-Object System.Windows.Forms.CheckBox
 $folderCheck.Text = 'Ограничить проект указанной папкой и подпапками'
-$folderCheck.Location = New-Object System.Drawing.Point(16, 20)
-$folderCheck.Size = New-Object System.Drawing.Size(920, 30)
-$permissionsPage.Controls.Add($folderCheck)
 $folderText = New-Object System.Windows.Forms.TextBox
-$folderText.Location = New-Object System.Drawing.Point(16, 57)
-$folderText.Size = New-Object System.Drawing.Size(790, 28)
-$folderText.BackColor = [System.Drawing.Color]::FromArgb(38, 43, 54)
-$folderText.ForeColor = [System.Drawing.Color]::White
-$permissionsPage.Controls.Add($folderText)
+$folderText.Font = (New-UiFont 10)
 $browseFolderButton = New-Object System.Windows.Forms.Button
 $browseFolderButton.Text = 'Выбрать папку'
-$browseFolderButton.Location = New-Object System.Drawing.Point(822, 54)
-$browseFolderButton.Size = New-Object System.Drawing.Size(112, 34)
-$permissionsPage.Controls.Add($browseFolderButton)
+$browseFolderButton.Font = (New-UiFont 9.5)
 $internetCheck = New-Object System.Windows.Forms.CheckBox
 $internetCheck.Text = 'Разрешить ИИ поиск, чтение веба и скачивание'
-$internetCheck.Location = New-Object System.Drawing.Point(16, 112)
-$internetCheck.Size = New-Object System.Drawing.Size(920, 30)
-$permissionsPage.Controls.Add($internetCheck)
 $projectReadCheck = New-Object System.Windows.Forms.CheckBox
 $projectReadCheck.Text = 'Разрешить чтение выбранной в чате папки проекта'
-$projectReadCheck.Location = New-Object System.Drawing.Point(16, 150)
-$projectReadCheck.Size = New-Object System.Drawing.Size(920, 30)
-$permissionsPage.Controls.Add($projectReadCheck)
 $projectEditCheck = New-Object System.Windows.Forms.CheckBox
 $projectEditCheck.Text = 'Разрешить запись кода в проект (с резервной копией)'
-$projectEditCheck.Location = New-Object System.Drawing.Point(16, 185)
-$projectEditCheck.Size = New-Object System.Drawing.Size(920, 30)
-$permissionsPage.Controls.Add($projectEditCheck)
 $gitCheck = New-Object System.Windows.Forms.CheckBox
 $gitCheck.Text = 'Разрешить команды Git и GitHub в проекте'
-$gitCheck.Location = New-Object System.Drawing.Point(16, 220)
-$gitCheck.Size = New-Object System.Drawing.Size(920, 30)
-$permissionsPage.Controls.Add($gitCheck)
-$desktopViewCheck=New-Object System.Windows.Forms.CheckBox
-$desktopViewCheck.Text='Постоянно разрешать снимок рабочего стола для локальной модели'
-$desktopViewCheck.Location=New-Object System.Drawing.Point(16,255);$desktopViewCheck.Size=New-Object System.Drawing.Size(920,30);$permissionsPage.Controls.Add($desktopViewCheck)
-$desktopControlCheck=New-Object System.Windows.Forms.CheckBox
-$desktopControlCheck.Text='Постоянно разрешать ИИ управлять мышью: перемещать, ЛКМ/ПКМ и колесо'
-$desktopControlCheck.Location=New-Object System.Drawing.Point(16,287);$desktopControlCheck.Size=New-Object System.Drawing.Size(920,30);$permissionsPage.Controls.Add($desktopControlCheck)
-$sandboxRunCheck=New-Object System.Windows.Forms.CheckBox
-$sandboxRunCheck.Text='Разрешить запуск команд в отдельной Windows Sandbox (сеть выключена; отдельная папка)'
-$sandboxRunCheck.Location=New-Object System.Drawing.Point(16,319);$sandboxRunCheck.Size=New-Object System.Drawing.Size(920,30);$permissionsPage.Controls.Add($sandboxRunCheck)
+$desktopViewCheck = New-Object System.Windows.Forms.CheckBox
+$desktopViewCheck.Text = 'Постоянно разрешать снимок рабочего стола для локальной модели'
+$desktopControlCheck = New-Object System.Windows.Forms.CheckBox
+$desktopControlCheck.Text = 'Постоянно разрешать ИИ управлять мышью: перемещать, ЛКМ/ПКМ и колесо'
+$sandboxRunCheck = New-Object System.Windows.Forms.CheckBox
+$sandboxRunCheck.Text = 'Разрешить запуск команд в отдельной Windows Sandbox (сеть выключена; отдельная папка)'
 $permissionNote = New-Object System.Windows.Forms.Label
 $permissionNote.Text = 'Переключатели снимков и мыши сохраняются сразу и действуют до выключения здесь; повторного запроса не будет. Снимки отправляются только локальной модели Ollama. Windows Sandbox использует отдельную рабочую папку.'
-$permissionNote.Location = New-Object System.Drawing.Point(16, 352)
-$permissionNote.Size = New-Object System.Drawing.Size(920, 52)
-$permissionsPage.Controls.Add($permissionNote)
 $autoApproveEditsCheck = New-Object System.Windows.Forms.CheckBox
 $autoApproveEditsCheck.Text = 'Автоподтверждать запись кода (кнопка «Применить код» остаётся)'
-$autoApproveEditsCheck.Location = New-Object System.Drawing.Point(16, 413)
-$autoApproveEditsCheck.Size = New-Object System.Drawing.Size(920, 32)
-$permissionsPage.Controls.Add($autoApproveEditsCheck)
 $autoApproveCommitCheck = New-Object System.Windows.Forms.CheckBox
 $autoApproveCommitCheck.Text = 'Автоподтверждать Git commit (добавляет все изменения)'
-$autoApproveCommitCheck.Location = New-Object System.Drawing.Point(16, 447)
-$autoApproveCommitCheck.Size = New-Object System.Drawing.Size(920, 32)
-$permissionsPage.Controls.Add($autoApproveCommitCheck)
 $autoApprovePushCheck = New-Object System.Windows.Forms.CheckBox
 $autoApprovePushCheck.Text = 'Автоподтверждать отправку Git push'
-$autoApprovePushCheck.Location = New-Object System.Drawing.Point(16, 481)
-$autoApprovePushCheck.Size = New-Object System.Drawing.Size(920, 32)
-$permissionsPage.Controls.Add($autoApprovePushCheck)
 $autoApprovePublishCheck = New-Object System.Windows.Forms.CheckBox
 $autoApprovePublishCheck.Text = 'Автоподтверждать создание репозитория GitHub'
-$autoApprovePublishCheck.Location = New-Object System.Drawing.Point(16, 515)
-$autoApprovePublishCheck.Size = New-Object System.Drawing.Size(920, 32)
-$permissionsPage.Controls.Add($autoApprovePublishCheck)
 $autoApprovePluginCheck = New-Object System.Windows.Forms.CheckBox
 $autoApprovePluginCheck.Text = 'Автоподтверждать включение модов (код работает от твоей учётной записи)'
-$autoApprovePluginCheck.Location = New-Object System.Drawing.Point(16, 549)
-$autoApprovePluginCheck.Size = New-Object System.Drawing.Size(920, 32)
-$permissionsPage.Controls.Add($autoApprovePluginCheck)
 $autoApproveDeleteCheck = New-Object System.Windows.Forms.CheckBox
 $autoApproveDeleteCheck.Text = 'Автоподтверждать удаление чатов, моделей и модов'
-$autoApproveDeleteCheck.Location = New-Object System.Drawing.Point(16, 583)
-$autoApproveDeleteCheck.Size = New-Object System.Drawing.Size(920, 32)
-$permissionsPage.Controls.Add($autoApproveDeleteCheck)
 $autoApproveDownloadsCheck = New-Object System.Windows.Forms.CheckBox
 $autoApproveDownloadsCheck.Text = 'Автосохранять обычные загрузки (программы всегда спрашивают)'
-$autoApproveDownloadsCheck.Location = New-Object System.Drawing.Point(16, 617)
-$autoApproveDownloadsCheck.Size = New-Object System.Drawing.Size(920, 32)
-$permissionsPage.Controls.Add($autoApproveDownloadsCheck)
+$autopilotCheck = New-Object System.Windows.Forms.CheckBox
+$autopilotCheck.Text = 'Автопилот: ИИ сам запускает сандбокс, выполняет команды cmd/PowerShell и работает с GitHub без подтверждений'
+$hostShellCheck = New-Object System.Windows.Forms.CheckBox
+$hostShellCheck.Text = 'Разрешить ИИ выполнять команды cmd и PowerShell на этом ПК (без автопилота каждая команда спрашивает)'
 $savePermissionsButton = New-Object System.Windows.Forms.Button
 $savePermissionsButton.Text = 'Сохранить разрешения'
-$savePermissionsButton.Location = New-Object System.Drawing.Point(16, 657)
-$savePermissionsButton.Size = New-Object System.Drawing.Size(270, 44)
-$savePermissionsButton.AutoSize = $false
-$permissionsPage.Controls.Add($savePermissionsButton)
+$savePermissionsButton.Size = New-Object System.Drawing.Size(270, 40)
+$savePermissionsButton.Font = (New-UiFont 10 $true)
+Register-UiButton $savePermissionsButton 'accent' 9
+Register-UiButton $browseFolderButton 'surface' 9
+$browseFolderButton.Dock = 'Fill'
+$browseFolderButton.Margin = New-Object System.Windows.Forms.Padding(0, 2, 0, 2)
 $permissionsStatus = New-Object System.Windows.Forms.Label
 $permissionsStatus.Text = ''
-$permissionsStatus.Location = New-Object System.Drawing.Point(16, 704)
-$permissionsStatus.Size = New-Object System.Drawing.Size(920, 45)
-$permissionsPage.Controls.Add($permissionsStatus)
+$allowAllNote = New-Object System.Windows.Forms.Label
+$allowAllNote.Text = 'Верхний переключатель включает или выключает сразу все пункты ниже и сохраняет их автоматически.'
+$allPermissionChecks = @($internetCheck, $projectReadCheck, $projectEditCheck, $gitCheck, $desktopViewCheck, $desktopControlCheck, $sandboxRunCheck, $autoApproveEditsCheck, $autoApproveCommitCheck, $autoApprovePushCheck, $autoApprovePublishCheck, $autoApprovePluginCheck, $autoApproveDeleteCheck, $autoApproveDownloadsCheck, $autopilotCheck, $hostShellCheck)
 
-$pluginNote=New-Object System.Windows.Forms.Label
-$pluginNote.Text='Моды — открытый исходный код для команд, подсказок и интерфейса чата. Совместимый мод должен содержать dimobox-plugin.json, LICENSE и PowerShell-модуль. Исходный код можно анализировать локальной моделью.'
-$pluginNote.Location=New-Object System.Drawing.Point(14,12);$pluginNote.Size=New-Object System.Drawing.Size(920,48);$pluginsPage.Controls.Add($pluginNote)
-$pluginList=New-Object System.Windows.Forms.ListBox
-$pluginList.Location=New-Object System.Drawing.Point(14,66);$pluginList.Size=New-Object System.Drawing.Size(920,235);$pluginList.Anchor='Top,Bottom,Left,Right'
-$pluginList.BackColor=[System.Drawing.Color]::FromArgb(38,43,54);$pluginList.ForeColor=[System.Drawing.Color]::White;$pluginList.DisplayMember='Display';$pluginsPage.Controls.Add($pluginList)
-$pluginUrlText=New-Object System.Windows.Forms.TextBox;$pluginUrlText.Location=New-Object System.Drawing.Point(14,310);$pluginUrlText.Size=New-Object System.Drawing.Size(550,28);$pluginUrlText.Text='https://github.com/owner/repository';$pluginUrlText.BackColor=[System.Drawing.Color]::FromArgb(38,43,54);$pluginUrlText.ForeColor=[System.Drawing.Color]::White;$pluginsPage.Controls.Add($pluginUrlText)
-$pluginCloneButton=New-Object System.Windows.Forms.Button;$pluginCloneButton.Text='Скачать и установить';$pluginCloneButton.Location=New-Object System.Drawing.Point(580,306);$pluginCloneButton.Size=New-Object System.Drawing.Size(354,36);$pluginsPage.Controls.Add($pluginCloneButton)
-$pluginInstallButton=New-Object System.Windows.Forms.Button;$pluginInstallButton.Text='Установить из папки…';$pluginInstallButton.Location=New-Object System.Drawing.Point(14,351);$pluginInstallButton.Size=New-Object System.Drawing.Size(165,36);$pluginsPage.Controls.Add($pluginInstallButton)
-$pluginToggleButton=New-Object System.Windows.Forms.Button;$pluginToggleButton.Text='Включить / выключить';$pluginToggleButton.Location=New-Object System.Drawing.Point(188,351);$pluginToggleButton.Size=New-Object System.Drawing.Size(175,36);$pluginsPage.Controls.Add($pluginToggleButton)
-$pluginAnalyzeButton=New-Object System.Windows.Forms.Button;$pluginAnalyzeButton.Text='Анализ ИИ';$pluginAnalyzeButton.Location=New-Object System.Drawing.Point(372,351);$pluginAnalyzeButton.Size=New-Object System.Drawing.Size(115,36);$pluginsPage.Controls.Add($pluginAnalyzeButton)
-$pluginRemoveButton=New-Object System.Windows.Forms.Button;$pluginRemoveButton.Text='Удалить';$pluginRemoveButton.Location=New-Object System.Drawing.Point(496,351);$pluginRemoveButton.Size=New-Object System.Drawing.Size(168,36);$pluginsPage.Controls.Add($pluginRemoveButton)
-$pluginStatus=New-Object System.Windows.Forms.Label;$pluginStatus.Text='Перед включением проверьте исходники: мод работает с правами текущего пользователя.';$pluginStatus.Location=New-Object System.Drawing.Point(14,394);$pluginStatus.Size=New-Object System.Drawing.Size(920,42);$pluginsPage.Controls.Add($pluginStatus)
+$permTable = New-Object System.Windows.Forms.TableLayoutPanel
+$permTable.Dock = 'Top'
+$permTable.AutoSize = $true
+$permTable.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+$permTable.ColumnCount = 1
+$permTable.Padding = New-Object System.Windows.Forms.Padding(14, 12, 14, 16)
+[void]$permTable.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, 100)))
+$folderField = New-RoundedField $folderText 10
+$folderField.Dock = 'Fill'; $folderField.Margin = New-Object System.Windows.Forms.Padding(0, 2, 10, 2)
+$folderRow = New-Object System.Windows.Forms.TableLayoutPanel
+$folderRow.Dock = 'Fill'; $folderRow.ColumnCount = 2; $folderRow.RowCount = 1
+$folderRow.Margin = New-Object System.Windows.Forms.Padding(0)
+$folderRow.Height = 42
+[void]$folderRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, 100)))
+[void]$folderRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute, 130)))
+$folderRow.Controls.Add($folderField, 0, 0)
+$folderRow.Controls.Add($browseFolderButton, 1, 0)
+$permRowIndex = 0
+foreach ($control in @($allowAllCheck, $allowAllNote, $folderCheck, $folderRow, $internetCheck, $projectReadCheck, $projectEditCheck, $gitCheck, $desktopViewCheck, $desktopControlCheck, $sandboxRunCheck, $permissionNote, $autoApproveEditsCheck, $autoApproveCommitCheck, $autoApprovePushCheck, $autoApprovePublishCheck, $autoApprovePluginCheck, $autoApproveDeleteCheck, $autoApproveDownloadsCheck, $autopilotCheck, $hostShellCheck, $savePermissionsButton, $permissionsStatus)) {
+    $permTable.RowCount = $permRowIndex + 1
+    [void]$permTable.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
+    if ($control -is [System.Windows.Forms.CheckBox]) {
+        $control.Dock = 'Fill'; $control.Height = 28
+        $control.Margin = New-Object System.Windows.Forms.Padding(2, 4, 2, 0)
+        $control.Font = (New-UiFont 10)
+        [void]$script:ChecksThemed.Add($control)
+    } elseif ($control -is [System.Windows.Forms.Label]) {
+        $control.Dock = 'Fill'
+        $control.Font = (New-UiFont 9.5)
+        if ($control -eq $permissionNote) { $control.Height = 50; $control.Margin = New-Object System.Windows.Forms.Padding(4, 10, 2, 0) }
+        else { $control.Height = 30; $control.Margin = New-Object System.Windows.Forms.Padding(4, 8, 2, 0); $control.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft }
+    } elseif ($control -is [System.Windows.Forms.Button]) {
+        $control.Dock = 'Left'
+        $control.Margin = New-Object System.Windows.Forms.Padding(2, 12, 2, 0)
+    } else {
+        $control.Dock = 'Fill'
+        $control.Margin = New-Object System.Windows.Forms.Padding(2, 4, 2, 0)
+    }
+    $permTable.Controls.Add($control, 0, $permRowIndex)
+    $permRowIndex++
+}
+$allowAllCheck.Font = (New-UiFont 10.5 $true)
+$permissionsPage.Controls.Add($permTable)
 
-$storeHeading=New-Object System.Windows.Forms.Label;$storeHeading.Text='Каталог Dimobox';$storeHeading.Font=New-Object System.Drawing.Font('Segoe UI Semibold',14);$storeHeading.Location=New-Object System.Drawing.Point(14,12);$storeHeading.Size=New-Object System.Drawing.Size(500,30);$pluginStorePage.Controls.Add($storeHeading)
-$storeIntro=New-Object System.Windows.Forms.Label;$storeIntro.Text='Здесь появляются только моды, которые прошли ИИ-анализ исходников и отдельное одобрение владельца каталога.';$storeIntro.Location=New-Object System.Drawing.Point(14,48);$storeIntro.Size=New-Object System.Drawing.Size(920,42);$pluginStorePage.Controls.Add($storeIntro)
-$storeRefreshButton=New-Object System.Windows.Forms.Button;$storeRefreshButton.Text='Обновить каталог';$storeRefreshButton.Location=New-Object System.Drawing.Point(14,98);$storeRefreshButton.Size=New-Object System.Drawing.Size(170,36);$pluginStorePage.Controls.Add($storeRefreshButton)
-$storeList=New-Object System.Windows.Forms.ListBox;$storeList.Location=New-Object System.Drawing.Point(14,144);$storeList.Size=New-Object System.Drawing.Size(920,150);$storeList.Anchor='Top,Bottom,Left,Right';$storeList.BackColor=[System.Drawing.Color]::FromArgb(38,43,54);$storeList.ForeColor=[System.Drawing.Color]::White;$storeList.DisplayMember='Display';$pluginStorePage.Controls.Add($storeList)
-$storeDetails=New-Object System.Windows.Forms.TextBox;$storeDetails.Location=New-Object System.Drawing.Point(14,304);$storeDetails.Size=New-Object System.Drawing.Size(920,74);$storeDetails.Multiline=$true;$storeDetails.ReadOnly=$true;$storeDetails.ScrollBars='Vertical';$storeDetails.Anchor='Bottom,Left,Right';$storeDetails.BackColor=[System.Drawing.Color]::FromArgb(38,43,54);$storeDetails.ForeColor=[System.Drawing.Color]::White;$pluginStorePage.Controls.Add($storeDetails)
-$storeInstallButton=New-Object System.Windows.Forms.Button;$storeInstallButton.Text='Скачать выбранный мод';$storeInstallButton.Location=New-Object System.Drawing.Point(14,386);$storeInstallButton.Size=New-Object System.Drawing.Size(220,34);$storeInstallButton.Anchor='Bottom,Left';$pluginStorePage.Controls.Add($storeInstallButton)
-$storeInstallButton.Enabled=$false
-$storeSubmitButton=New-Object System.Windows.Forms.Button;$storeSubmitButton.Text='Предложить мод владельцу';$storeSubmitButton.Location=New-Object System.Drawing.Point(248,386);$storeSubmitButton.Size=New-Object System.Drawing.Size(240,34);$storeSubmitButton.Anchor='Bottom,Left';$pluginStorePage.Controls.Add($storeSubmitButton)
-$storeSafety=New-Object System.Windows.Forms.Label;$storeSafety.Text='Одобренный мод всё равно выполняет код с правами текущей учётной записи; проверка не гарантирует безопасность.';$storeSafety.Location=New-Object System.Drawing.Point(14,428);$storeSafety.Size=New-Object System.Drawing.Size(920,32);$storeSafety.Anchor='Bottom,Left,Right';$pluginStorePage.Controls.Add($storeSafety)
+# --- Вкладка «Моды» ---
+$pluginNote = New-Object System.Windows.Forms.Label
+$pluginNote.Text = 'Моды — открытый исходный код для команд, подсказок и интерфейса чата. Совместимый мод должен содержать dimobox-plugin.json, LICENSE и PowerShell-модуль. Исходный код можно анализировать локальной моделью.'
+$pluginNote.Dock = 'Fill'
+$pluginNote.Margin = New-Object System.Windows.Forms.Padding(4, 0, 4, 0)
+$pluginList = New-Object System.Windows.Forms.ListBox
+$pluginList.Dock = 'Fill'
+$pluginList.DisplayMember = 'Display'
+$pluginList.Margin = New-Object System.Windows.Forms.Padding(4, 2, 4, 6)
+$pluginList.Font = (New-UiFont 10)
+Register-UiListBox $pluginList 34
+$pluginUrlText = New-Object System.Windows.Forms.TextBox
+$pluginUrlText.Text = 'https://github.com/owner/repository'
+$pluginUrlText.Font = (New-UiFont 10)
+$pluginUrlField = New-RoundedField $pluginUrlText 10
+$pluginUrlField.Dock = 'Fill'; $pluginUrlField.Margin = New-Object System.Windows.Forms.Padding(0, 2, 10, 2)
+$pluginCloneButton = New-Object System.Windows.Forms.Button
+$pluginCloneButton.Text = 'Скачать и установить'
+$pluginCloneButton.Dock = 'Fill'
+$pluginCloneButton.Margin = New-Object System.Windows.Forms.Padding(0, 2, 0, 2)
+$pluginCloneButton.Font = (New-UiFont 9.5)
+Register-UiButton $pluginCloneButton 'surface' 9
+$urlRow = New-Object System.Windows.Forms.TableLayoutPanel
+$urlRow.Dock = 'Fill'; $urlRow.ColumnCount = 2; $urlRow.RowCount = 1
+$urlRow.Margin = New-Object System.Windows.Forms.Padding(0)
+[void]$urlRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, 100)))
+[void]$urlRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute, 360)))
+$urlRow.Controls.Add($pluginUrlField, 0, 0)
+$urlRow.Controls.Add($pluginCloneButton, 1, 0)
+$pluginInstallButton = New-Object System.Windows.Forms.Button
+$pluginInstallButton.Text = 'Установить из папки…'
+$pluginInstallButton.Size = New-Object System.Drawing.Size(170, 38)
+$pluginInstallButton.Font = (New-UiFont 9.5)
+Register-UiButton $pluginInstallButton 'surface' 9
+$pluginToggleButton = New-Object System.Windows.Forms.Button
+$pluginToggleButton.Text = 'Включить / выключить'
+$pluginToggleButton.Size = New-Object System.Drawing.Size(180, 38)
+$pluginToggleButton.Font = (New-UiFont 9.5)
+Register-UiButton $pluginToggleButton 'surface' 9
+$pluginAnalyzeButton = New-Object System.Windows.Forms.Button
+$pluginAnalyzeButton.Text = 'Анализ ИИ'
+$pluginAnalyzeButton.Size = New-Object System.Drawing.Size(120, 38)
+$pluginAnalyzeButton.Font = (New-UiFont 9.5)
+Register-UiButton $pluginAnalyzeButton 'surface' 9
+$pluginRemoveButton = New-Object System.Windows.Forms.Button
+$pluginRemoveButton.Text = 'Удалить'
+$pluginRemoveButton.Size = New-Object System.Drawing.Size(150, 38)
+$pluginRemoveButton.Font = (New-UiFont 9.5)
+Register-UiButton $pluginRemoveButton 'danger' 9
+$pluginButtons = New-Object System.Windows.Forms.FlowLayoutPanel
+$pluginButtons.Dock = 'Fill'
+$pluginButtons.FlowDirection = [System.Windows.Forms.FlowDirection]::LeftToRight
+$pluginButtons.WrapContents = $true
+$pluginButtons.Margin = New-Object System.Windows.Forms.Padding(0)
+$pluginButtons.Padding = New-Object System.Windows.Forms.Padding(0, 4, 0, 0)
+foreach ($button in @($pluginInstallButton, $pluginToggleButton, $pluginAnalyzeButton, $pluginRemoveButton)) { $button.Margin = New-Object System.Windows.Forms.Padding(0, 4, 10, 4); $button.Anchor = 'None'; $pluginButtons.Controls.Add($button) }
+$pluginStatus = New-Object System.Windows.Forms.Label
+$pluginStatus.Text = 'Перед включением проверьте исходники: мод работает с правами текущего пользователя.'
+$pluginStatus.Dock = 'Fill'
+$pluginStatus.AutoEllipsis = $true
+$pluginStatus.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+$pluginStatus.Margin = New-Object System.Windows.Forms.Padding(4, 2, 4, 0)
+$pluginsLayout = New-Object System.Windows.Forms.TableLayoutPanel
+$pluginsLayout.Dock = 'Fill'
+$pluginsLayout.ColumnCount = 1
+$pluginsLayout.RowCount = 5
+$pluginsLayout.Padding = New-Object System.Windows.Forms.Padding(14, 12, 14, 12)
+[void]$pluginsLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 48)))
+[void]$pluginsLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent, 100)))
+[void]$pluginsLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 46)))
+[void]$pluginsLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 50)))
+[void]$pluginsLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 34)))
+$pluginsLayout.Controls.Add($pluginNote, 0, 0)
+$pluginsLayout.Controls.Add($pluginList, 0, 1)
+$pluginsLayout.Controls.Add($urlRow, 0, 2)
+$pluginsLayout.Controls.Add($pluginButtons, 0, 3)
+$pluginsLayout.Controls.Add($pluginStatus, 0, 4)
+$pluginsPage.Controls.Add($pluginsLayout)
 
-$authorLabel = New-Object System.Windows.Forms.Label
-$authorLabel.Text = 'Автор: Dimobox'
-$authorLabel.Location = New-Object System.Drawing.Point(24, 650)
-$authorLabel.Size = New-Object System.Drawing.Size(140, 25)
-$authorLabel.Anchor = 'Bottom,Left'
-$form.Controls.Add($authorLabel)
-$links = @(
-    @{Text='Telegram'; Url='https://t.me/dimobox_official'},
-    @{Text='YouTube'; Url='https://youtube.com/@dimabox_tests?si=kAxgWQBDacU2y_Vq'},
-    @{Text='Boosty'; Url='https://boosty.to/dimobox'}
+# --- Вкладка «Магазин модов» ---
+$storeHeading = New-Object System.Windows.Forms.Label
+$storeHeading.Text = 'Каталог Dimobox'
+$storeHeading.Font = (New-UiFont 13 $true)
+$storeHeading.Dock = 'Fill'
+$storeHeading.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+$storeHeading.Margin = New-Object System.Windows.Forms.Padding(4, 0, 4, 0)
+$storeIntro = New-Object System.Windows.Forms.Label
+$storeIntro.Text = 'Здесь появляются только моды, которые прошли ИИ-анализ исходников и отдельное одобрение владельца каталога.'
+$storeIntro.Dock = 'Fill'
+$storeIntro.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+$storeIntro.Margin = New-Object System.Windows.Forms.Padding(4, 0, 4, 0)
+$storeRefreshButton = New-Object System.Windows.Forms.Button
+$storeRefreshButton.Text = 'Обновить каталог'
+$storeRefreshButton.Size = New-Object System.Drawing.Size(170, 38)
+$storeRefreshButton.Font = (New-UiFont 9.5)
+Register-UiButton $storeRefreshButton 'surface' 9
+$storeList = New-Object System.Windows.Forms.ListBox
+$storeList.Dock = 'Fill'
+$storeList.DisplayMember = 'Display'
+$storeList.Margin = New-Object System.Windows.Forms.Padding(4, 2, 4, 6)
+$storeList.Font = (New-UiFont 10)
+Register-UiListBox $storeList 34
+$storeDetails = New-Object System.Windows.Forms.TextBox
+$storeDetails.Multiline = $true
+$storeDetails.ReadOnly = $true
+$storeDetails.ScrollBars = 'Vertical'
+$storeDetails.Font = (New-UiFont 9.5)
+$storeDetailsField = New-RoundedField $storeDetails 10
+$storeDetailsField.Dock = 'Fill'; $storeDetailsField.Margin = New-Object System.Windows.Forms.Padding(4, 2, 4, 2)
+$storeInstallButton = New-Object System.Windows.Forms.Button
+$storeInstallButton.Text = 'Скачать выбранный мод'
+$storeInstallButton.Size = New-Object System.Drawing.Size(220, 38)
+$storeInstallButton.Enabled = $false
+$storeInstallButton.Font = (New-UiFont 9.5 $true)
+Register-UiButton $storeInstallButton 'accent' 9
+$storeSubmitButton = New-Object System.Windows.Forms.Button
+$storeSubmitButton.Text = 'Предложить мод владельцу'
+$storeSubmitButton.Size = New-Object System.Drawing.Size(240, 38)
+$storeSubmitButton.Font = (New-UiFont 9.5)
+Register-UiButton $storeSubmitButton 'surface' 9
+$storeButtons = New-Object System.Windows.Forms.FlowLayoutPanel
+$storeButtons.Dock = 'Fill'
+$storeButtons.FlowDirection = [System.Windows.Forms.FlowDirection]::LeftToRight
+$storeButtons.WrapContents = $false
+$storeButtons.Margin = New-Object System.Windows.Forms.Padding(0)
+$storeButtons.Padding = New-Object System.Windows.Forms.Padding(0, 2, 0, 0)
+foreach ($button in @($storeInstallButton, $storeSubmitButton)) { $button.Margin = New-Object System.Windows.Forms.Padding(0, 4, 10, 4); $button.Anchor = 'None'; $storeButtons.Controls.Add($button) }
+$storeSafety = New-Object System.Windows.Forms.Label
+$storeSafety.Text = 'Одобренный мод всё равно выполняет код с правами текущей учётной записи; проверка не гарантирует безопасность.'
+$storeSafety.Dock = 'Fill'
+$storeSafety.AutoEllipsis = $true
+$storeSafety.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+$storeSafety.Margin = New-Object System.Windows.Forms.Padding(4, 0, 4, 0)
+$storeLayout = New-Object System.Windows.Forms.TableLayoutPanel
+$storeLayout.Dock = 'Fill'
+$storeLayout.ColumnCount = 1
+$storeLayout.RowCount = 7
+$storeLayout.Padding = New-Object System.Windows.Forms.Padding(14, 12, 14, 12)
+[void]$storeLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 34)))
+[void]$storeLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 28)))
+[void]$storeLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 46)))
+[void]$storeLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent, 100)))
+[void]$storeLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 92)))
+[void]$storeLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 46)))
+[void]$storeLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 30)))
+$storeLayout.Controls.Add($storeHeading, 0, 0)
+$storeLayout.Controls.Add($storeIntro, 0, 1)
+$storeLayout.Controls.Add($storeRefreshButton, 0, 2)
+$storeLayout.Controls.Add($storeList, 0, 3)
+$storeLayout.Controls.Add($storeDetailsField, 0, 4)
+$storeLayout.Controls.Add($storeButtons, 0, 5)
+$storeLayout.Controls.Add($storeSafety, 0, 6)
+$pluginStorePage.Controls.Add($storeLayout)
+
+# --- Кнопки вкладок ---
+$tabMeta = @(
+ @{Page=$installedPage; Text='Установленные'; Width=118},
+ @{Page=$catalogPage; Text='Установить'; Width=100},
+ @{Page=$permissionsPage; Text='Разрешения'; Width=110},
+ @{Page=$pluginsPage; Text='Моды'; Width=72},
+ @{Page=$pluginStorePage; Text='Магазин модов'; Width=128}
 )
-$linkX = 175
-foreach ($link in $links) {
-    $linkLabel = New-Object System.Windows.Forms.LinkLabel
-    $linkLabel.Text = $link.Text
-    $linkLabel.LinkColor = [System.Drawing.Color]::FromArgb(159, 146, 255)
-    $linkLabel.ActiveLinkColor = [System.Drawing.Color]::White
-    $linkLabel.Location = New-Object System.Drawing.Point($linkX, 650)
-    $linkLabel.Size = New-Object System.Drawing.Size(90, 25)
-$linkLabel.Anchor = 'Bottom,Left'
-    $linkUrl = $link.Url
-    $linkLabel.Add_LinkClicked({ Start-Process $linkUrl }.GetNewClosure())
-    $form.Controls.Add($linkLabel)
-    $linkX += 95
+foreach ($meta in $tabMeta) {
+    $tabButton = New-Object System.Windows.Forms.Button
+    $tabButton.Text = $meta.Text
+    $tabButton.Size = New-Object System.Drawing.Size($meta.Width, 34)
+    $tabButton.Margin = New-Object System.Windows.Forms.Padding(4, 3, 4, 3)
+    $tabButton.Tag = $meta.Page
+    $tabButton.Font = (New-UiFont 9.5 $true)
+    Register-UiButton $tabButton 'tab' 10
+    $tabPage = $meta.Page
+    $tabButton.Add_Click({ Select-ManagerTab $tabPage }.GetNewClosure())
+    $tabBarFlow.Controls.Add($tabButton)
 }
 
+foreach ($panel in @($headerPanel, $tabBarPanel, $tabBarFlow, $footerPanel, $footerFlow, $installedLayout, $installedActions, $catalogLayout, $customRow, $permTable, $folderRow, $pluginsLayout, $urlRow, $pluginButtons, $storeLayout, $storeButtons)) { [void]$script:PanelsBase.Add($panel) }
+foreach ($label in @($title, $storeHeading)) { [void]$script:LabelsText.Add($label) }
+foreach ($label in @($managerSubtitle, $themeLabel, $installedLabel, $catalogLabel, $customLabel, $pluginNote, $permissionNote, $permissionsStatus, $pluginStatus, $installStatus, $authorLabel, $storeIntro, $storeSafety)) { [void]$script:LabelsMuted.Add($label) }
+
+function Update-ManagerTabButtons {
+ foreach ($entry in $script:AnimatedButtons.ToArray()) {
+  if ($entry.Role -ne 'tab' -and $entry.Role -ne 'tabActive') { continue }
+  $selected = ($entry.Button.Tag -eq $tabs.SelectedTab)
+  $entry.Role = if ($selected) { 'tabActive' } else { 'tab' }
+  $entry.Button.ForeColor = if ($selected) { [System.Drawing.Color]::White } else { $script:Ui.Muted }
+  $entry.Target = Get-UiButtonColor $entry 'base'
+  $entry.Button.Invalidate()
+ }
+ $script:AnimTimer.Start()
+}
+function Select-ManagerTab([System.Windows.Forms.TabPage]$Page) {
+ if (-not $Page) { return }
+ if ($tabs.SelectedTab -ne $Page) { $tabs.SelectedTab = $Page } else { Update-ManagerTabButtons }
+}
 function Set-ManagerTheme([string]$Key){
  $theme=$script:Themes|Where-Object Key -eq $Key|Select-Object -First 1;if(-not $theme){$theme=$script:Themes[0]}
  $script:ManagerTheme=$theme.Key
- $base=[System.Drawing.ColorTranslator]::FromHtml($theme.Base);$side=[System.Drawing.ColorTranslator]::FromHtml($theme.Side);$surface=[System.Drawing.ColorTranslator]::FromHtml($theme.Surface);$inputColor=[System.Drawing.ColorTranslator]::FromHtml($theme.Input);$fg=[System.Drawing.ColorTranslator]::FromHtml($theme.Text);$muted=[System.Drawing.ColorTranslator]::FromHtml($theme.Muted);$accent=[System.Drawing.ColorTranslator]::FromHtml($theme.Accent)
- $form.BackColor=$base;$form.ForeColor=$fg;$title.ForeColor=$fg;$managerSubtitle.ForeColor=$muted;$themeLabel.ForeColor=$fg;$themeBox.BackColor=$surface;$themeBox.ForeColor=$fg;$tabs.BackColor=$base;$tabs.Invalidate()
- $installedLayout.BackColor=$base;$installedActions.BackColor=$base
- foreach($page in @($installedPage,$catalogPage,$permissionsPage,$pluginsPage,$pluginStorePage)){$page.BackColor=$base;$page.ForeColor=$fg}
- foreach($control in @($installedList,$catalogList,$pluginList,$storeList)){$control.BackColor=$surface;$control.ForeColor=$fg;$control.Font=New-Object System.Drawing.Font('Segoe UI',10)}
- foreach($control in @($customTag,$folderText,$storeDetails)){$control.BackColor=$inputColor;$control.ForeColor=$fg}
- foreach($control in @($refreshButton,$openButton,$consoleButton,$deleteButton,$installButton,$browseFolderButton,$savePermissionsButton,$pluginCloneButton,$pluginInstallButton,$pluginToggleButton,$pluginAnalyzeButton,$pluginRemoveButton,$storeRefreshButton,$storeInstallButton,$storeSubmitButton)){$control.UseVisualStyleBackColor=$false;$control.FlatStyle='Flat';$control.FlatAppearance.BorderSize=1;$control.FlatAppearance.BorderColor=$muted;$control.FlatAppearance.MouseOverBackColor=[System.Drawing.Color]::FromArgb([math]::Min(255,$surface.R+14),[math]::Min(255,$surface.G+14),[math]::Min(255,$surface.B+14));$control.FlatAppearance.MouseDownBackColor=[System.Drawing.Color]::FromArgb([math]::Max(0,$surface.R-12),[math]::Max(0,$surface.G-12),[math]::Max(0,$surface.B-12));$control.Cursor=[System.Windows.Forms.Cursors]::Hand;$control.Font=New-Object System.Drawing.Font('Segoe UI Semibold',9);$control.BackColor=$surface;$control.ForeColor=$fg}
- foreach($control in @($openButton,$installButton,$savePermissionsButton,$storeInstallButton)){$control.BackColor=$accent;$control.ForeColor=[System.Drawing.Color]::White;$control.FlatAppearance.BorderSize=0;$control.FlatAppearance.MouseOverBackColor=[System.Drawing.Color]::FromArgb([math]::Min(255,$accent.R+20),[math]::Min(255,$accent.G+20),[math]::Min(255,$accent.B+20))}
- foreach($control in @($folderCheck,$internetCheck,$projectReadCheck,$projectEditCheck,$gitCheck,$desktopViewCheck,$desktopControlCheck,$sandboxRunCheck,$autoApproveEditsCheck,$autoApproveCommitCheck,$autoApprovePushCheck,$autoApprovePublishCheck,$autoApprovePluginCheck,$autoApproveDeleteCheck,$autoApproveDownloadsCheck,$catalogLabel,$customLabel,$pluginNote,$permissionNote,$permissionsStatus,$pluginStatus,$installStatus,$authorLabel,$installedLabel,$storeHeading,$storeIntro,$storeSafety)){$control.ForeColor=$fg;$control.BackColor=$base}
- foreach($control in $form.Controls){if($control -is [System.Windows.Forms.LinkLabel]){$control.LinkColor=$accent;$control.ForeColor=$accent}}
- $installProgress.ForeColor=$accent
+ $target=Get-Palette $theme.Key
+ if($script:ThemeTransitionReady){Start-ThemeTransition $target;return}
+ Apply-ManagerPalette $target
+}
+function Apply-ManagerPalette($Palette){
+ Apply-UiPalette $Palette
+ $ui=$script:Ui
+ $form.BackColor=$ui.Base;$form.ForeColor=$ui.Text
+ foreach($panel in $script:PanelsBase){$panel.BackColor=$ui.Base}
+ foreach($page in @($installedPage,$catalogPage,$permissionsPage,$pluginsPage,$pluginStorePage)){$page.BackColor=$ui.Base;$page.ForeColor=$ui.Text}
+ foreach($control in @($installedList,$pluginList,$storeList)){$control.BackColor=$ui.Surface;$control.ForeColor=$ui.Text;$control.Invalidate()}
+ $catalogList.BackColor=$ui.Surface;$catalogList.ForeColor=$ui.Text
+ $themeBox.BackColor=$ui.Surface;$themeBox.ForeColor=$ui.Text;$themeBox.Invalidate()
+ Update-UiFieldTheme
+ foreach($label in $script:LabelsText){$label.ForeColor=$ui.Text;$label.BackColor=$ui.Base}
+ foreach($label in $script:LabelsMuted){$label.ForeColor=$ui.Muted;$label.BackColor=$ui.Base}
+ foreach($check in $script:ChecksThemed){$check.ForeColor=$ui.Text;$check.BackColor=$ui.Base}
+ Update-UiButtonTheme
+ Update-ManagerTabButtons
+ foreach($linkLabel in $script:FooterLinks){$linkLabel.LinkColor=$ui.AccentSoft;$linkLabel.ActiveLinkColor=$ui.Text;$linkLabel.VisitedLinkColor=$ui.AccentSoft;$linkLabel.BackColor=$ui.Base}
+ $installProgress.ForeColor=$ui.Accent
+ $headerPanel.Invalidate()
 }
 function Save-ManagerTheme([string]$Key){
  $settings=@{};if(Test-Path -LiteralPath $script:SettingsPath){try{$existing=Get-Content -LiteralPath $script:SettingsPath -Raw|ConvertFrom-Json;foreach($p in $existing.PSObject.Properties){$settings[$p.Name]=$p.Value}}catch{}}
@@ -443,7 +956,7 @@ function Refresh-PluginStore {
  $storeList.Items.Clear();$storeDetails.Clear();$storeInstallButton.Enabled=$false
  $pluginStorePage.UseWaitCursor=$true;[System.Windows.Forms.Application]::DoEvents()
  try{
-  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.26'; Accept='application/json' } -TimeoutSec 30
+  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.27'; Accept='application/json' } -TimeoutSec 30
   if([int]$catalog.schema_version -ne 1 -or -not ($catalog.PSObject.Properties.Name -contains 'entries')){throw 'Неподдерживаемый формат каталога.'}
   $script:PluginCatalog=@($catalog.entries|Where-Object {$_.owner_approved -eq $true -and $_.approved_by -eq 'Dimobox' -and $_.ai_reviewed -eq $true -and $_.reviewed_commit -eq $_.commit -and $_.commit -match '^[a-f0-9]{40}$' -and $_.archive_sha256 -match '^[a-fA-F0-9]{64}$' -and $_.owner -match '^[A-Za-z0-9_.-]+$' -and $_.repo -match '^[A-Za-z0-9_.-]+$' -and $_.source -eq ("https://github.com/"+$_.owner+"/"+$_.repo) -and $_.license -and $_.name -and $_.version -and $_.review_report -and $_.reviewed_at -and $_.ai_model})
   foreach($entry in $script:PluginCatalog){[void]$storeList.Items.Add([pscustomobject]@{Entry=$entry;Display="$($entry.name)  v$($entry.version)  |  $($entry.license)  |  одобрено Dimobox"})}
@@ -483,14 +996,6 @@ function Get-PluginSourceText([string]$Directory){
  $builder=New-Object System.Text.StringBuilder
  foreach($f in $files){$remaining=50000-$builder.Length;if($remaining -le 0){break};$reader=New-Object System.IO.StreamReader($f.FullName,$true);try{$chars=New-Object char[] ([math]::Min(12000,$remaining));$n=$reader.Read($chars,0,$chars.Length);$text=[System.String]::new($chars,0,$n)}finally{$reader.Dispose()};[void]$builder.AppendLine("`n--- $($f.Name) ---`n$text")}
  return $builder.ToString()
-}
-
-function Add-ButtonMotion($button){
- $base=$button.BackColor;$hover=[System.Drawing.Color]::FromArgb([math]::Min(255,$base.R+16),[math]::Min(255,$base.G+16),[math]::Min(255,$base.B+18))
- $state=@{Target=$base};$timer=New-Object System.Windows.Forms.Timer;$timer.Interval=15
- $timer.Add_Tick({$current=$button.BackColor;$target=$state.Target;$r=[int](($current.R*0.72)+($target.R*0.28));$g=[int](($current.G*0.72)+($target.G*0.28));$b=[int](($current.B*0.72)+($target.B*0.28));$button.BackColor=[System.Drawing.Color]::FromArgb($r,$g,$b);if(([math]::Abs($r-$target.R)+[math]::Abs($g-$target.G)+[math]::Abs($b-$target.B)) -lt 6){$button.BackColor=$target;$timer.Stop()}}.GetNewClosure())
- $button.Add_MouseEnter({$state.Target=$hover;$timer.Start()}.GetNewClosure())
- $button.Add_MouseLeave({$state.Target=$base;$timer.Start()}.GetNewClosure())
 }
 
 function Install-LocalPlugin([string]$SourceDirectory){
@@ -768,7 +1273,9 @@ $savePermissionsButton.Add_Click({
         [System.Windows.Forms.MessageBox]::Show('Сначала выберите существующую папку.', 'Разрешение папки') | Out-Null
         return
     }
-    $settings = @{
+    $settings = @{}
+    if (Test-Path -LiteralPath $script:SettingsPath) { try { $existing = Get-Content -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json; foreach ($p in $existing.PSObject.Properties) { $settings[$p.Name] = $p.Value } } catch {} }
+    $updates = @{
         AllowFolder = [bool]$folderCheck.Checked
         AllowedFolder = if ($folderCheck.Checked) { $folderText.Text.Trim() } else { '' }
         AllowInternet = [bool]$internetCheck.Checked
@@ -785,8 +1292,11 @@ $savePermissionsButton.Add_Click({
         AutoApprovePluginEnable = [bool]$autoApprovePluginCheck.Checked
         AutoApproveDestructiveActions = [bool]$autoApproveDeleteCheck.Checked
         AutoApproveDownloads = [bool]$autoApproveDownloadsCheck.Checked
+        AutoApproveAutopilot = [bool]$autopilotCheck.Checked
+        AllowHostShell = [bool]$hostShellCheck.Checked
         Theme = if($themeBox.SelectedItem){[string]$themeBox.SelectedItem.Key}else{'dark'}
     }
+    foreach ($k in $updates.Keys) { $settings[$k] = $updates[$k] }
     $parent = Split-Path -Parent $script:SettingsPath
     New-Item -ItemType Directory -Path $parent -Force | Out-Null
     [System.IO.File]::WriteAllText($script:SettingsPath, ($settings | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
@@ -812,6 +1322,9 @@ if (Test-Path -LiteralPath $script:SettingsPath) {
         $autoApprovePluginCheck.Checked = [bool]$settings.AutoApprovePluginEnable
         $autoApproveDeleteCheck.Checked = [bool]$settings.AutoApproveDestructiveActions
         $autoApproveDownloadsCheck.Checked = [bool]$settings.AutoApproveDownloads
+        $autopilotCheck.Checked = [bool]$settings.AutoApproveAutopilot
+        $hostShellCheck.Checked = [bool]$settings.AllowHostShell
+        $allowAllCheck.Checked = -not @($allPermissionChecks | Where-Object { -not $_.Checked }).Count
         $savedTheme=[string]$settings.Theme;$themeItem=$script:Themes|Where-Object Key -eq $savedTheme|Select-Object -First 1;if($themeItem){$themeBox.SelectedItem=$themeItem}
     } catch { }
 }
@@ -828,13 +1341,56 @@ function Save-PersistentDesktopPermissions {
 }
 $desktopViewCheck.Add_CheckedChanged({try{Save-PersistentDesktopPermissions}catch{$permissionsStatus.Text='Не удалось сохранить разрешение снимка: '+$_.Exception.Message}})
 $desktopControlCheck.Add_CheckedChanged({try{Save-PersistentDesktopPermissions}catch{$permissionsStatus.Text='Не удалось сохранить разрешение мыши: '+$_.Exception.Message}})
+function Set-AllPermissionsFromToggle {
+    param([bool]$Enable)
+    $script:AllowAllUpdating = $true
+    try { foreach ($check in $allPermissionChecks) { $check.Checked = $Enable } }
+    finally { $script:AllowAllUpdating = $false }
+    $settings = @{}
+    if (Test-Path -LiteralPath $script:SettingsPath) { try { $existing = Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json; foreach ($p in $existing.PSObject.Properties) { $settings[$p.Name] = $p.Value } } catch {} }
+    foreach ($flag in @('AllowProjectRead','AllowProjectEdit','AllowGit','AllowDesktopView','AllowDesktopControl','AllowSandboxRun','AllowInternet','AllowHostShell','AutoApproveProjectEdits','AutoApproveGitCommit','AutoApproveGitPush','AutoApproveGitPublish','AutoApprovePluginEnable','AutoApproveDestructiveActions','AutoApproveDownloads','AutoApproveAutopilot')) { $settings[$flag] = $Enable }
+    $parent = Split-Path -Parent $script:SettingsPath
+    New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    [System.IO.File]::WriteAllText($script:SettingsPath, ($settings | ConvertTo-Json -Depth 20), (New-Object System.Text.UTF8Encoding($false)))
+}
+$allowAllCheck.Add_CheckedChanged({
+    if ($script:AllowAllUpdating) { return }
+    try {
+        if ($allowAllCheck.Checked) {
+            $answer = [System.Windows.Forms.MessageBox]::Show("Включить абсолютно все разрешения?`n`nМодель сможет читать и менять проект, выполнять команды cmd/PowerShell на этом ПК, делать снимки экрана, управлять мышью, работать с интернетом, Git и GitHub, включать моды и подтверждать удаления без дополнительных вопросов. Проверяй результат её работы. Выключить можно этим же переключателем.", 'Разрешить всё', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning)
+            if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { $script:AllowAllUpdating = $true; $allowAllCheck.Checked = $false; $script:AllowAllUpdating = $false; return }
+            Set-AllPermissionsFromToggle $true
+            $permissionNote.Text = 'Все разрешения и автоподтверждения включены одним переключателем и сохранены на этом компьютере. Чтобы вернуть контроль, выключи этот переключатель или отдельные пункты ниже.'
+            $permissionsStatus.Text = 'Включены абсолютно все разрешения; модель действует без дополнительных подтверждений.'
+        } else {
+            Set-AllPermissionsFromToggle $false
+            $permissionNote.Text = 'Все разрешения выключены одним переключателем и сохранены. Нужные пункты можно включить отдельно ниже.'
+            $permissionsStatus.Text = 'Все разрешения выключены и сохранены на этом компьютере.'
+        }
+    } catch { $permissionsStatus.Text = 'Не удалось применить переключатель: ' + $_.Exception.Message }
+})
+foreach ($check in $allPermissionChecks) {
+    $check.Add_CheckedChanged({
+        if ($script:AllowAllUpdating) { return }
+        $script:AllowAllUpdating = $true
+        try { $allowAllCheck.Checked = -not @($allPermissionChecks | Where-Object { -not $_.Checked }).Count }
+        finally { $script:AllowAllUpdating = $false }
+    }.GetNewClosure())
+}
 $themeBox.Add_SelectedIndexChanged({if($themeBox.SelectedItem){Set-ManagerTheme ([string]$themeBox.SelectedItem.Key);Save-ManagerTheme ([string]$themeBox.SelectedItem.Key)}})
 $tabs.Add_SelectedIndexChanged({if($tabs.SelectedTab -eq $permissionsPage){$permissionsPage.AutoScrollPosition=New-Object System.Drawing.Point(0,0)}})
+$tabs.Add_SelectedIndexChanged({Update-ManagerTabButtons})
 
-$motionButtons=@($refreshButton,$openButton,$consoleButton,$deleteButton,$installButton,$browseFolderButton,$savePermissionsButton,$pluginCloneButton,$pluginInstallButton,$pluginToggleButton,$pluginAnalyzeButton,$pluginRemoveButton,$storeRefreshButton,$storeInstallButton,$storeSubmitButton)
-foreach($motionButton in $motionButtons){Add-ButtonMotion $motionButton}
 $form.Opacity=0
 $fadeTimer=New-Object System.Windows.Forms.Timer;$fadeTimer.Interval=15
 $fadeTimer.Add_Tick({$form.Opacity=[math]::Min(1.0,$form.Opacity+0.08);if($form.Opacity -ge 1){$fadeTimer.Stop()}}.GetNewClosure())
-$form.Add_Shown({ if(-not $themeBox.SelectedItem){$themeBox.SelectedIndex=0};Set-ManagerTheme ([string]$themeBox.SelectedItem.Key);Refresh-InstalledList; Refresh-PluginList; $fadeTimer.Start() })
+$form.Add_Shown({
+ if(-not $themeBox.SelectedItem){$themeBox.SelectedIndex=0}
+ Set-ManagerTheme ([string]$themeBox.SelectedItem.Key)
+ Update-ManagerTabButtons
+ Refresh-InstalledList
+ Refresh-PluginList
+ $script:ThemeTransitionReady=$true
+ $fadeTimer.Start()
+})
 [void]$form.ShowDialog()
