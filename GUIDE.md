@@ -265,6 +265,9 @@ build-apk <папка_проекта> [имя.apk]
 **Можно ли поставить старое APK на новый Android?**
 Да — через ADB по Wi-Fi (раздел 2.9): установщик использует `pm install -r -d --bypass-low-target-sdk-block`. Это обходит запрет «приложение создано для старой версии Android».
 
+**Может ли агент ставить сторонние программы в Termux?**
+Да. В Termux-режиме агент сам выполняет `pkg install <пакет>` (проверено: python, git, clang, nodejs, cmatrix и тысячи других пакетов из репозиториев Termux), затем использует их в следующих командах. Скажите, например: «поставь python и напиши скрипт, который…».
+
 **Приложение просит микрофон/камеру — зачем?**
 Микрофон — голосовой ввод, камера — фото во вложения. Оба разрешения опциональны: без них всё остальное работает.
 
@@ -282,7 +285,7 @@ build-apk <папка_проекта> [имя.apk]
 
 - Репозиторий и исходный код: https://github.com/Dimobox-official/dimobox-ollama
 - Инструкция по созданию плагинов: https://github.com/Dimobox-official/dimobox-ollama/blob/main/PLUGIN_DEV.md
-- Релиз ПК (MSI): https://github.com/Dimobox-official/dimobox-ollama/releases/tag/v1.0.30
+- Релиз ПК (MSI): https://github.com/Dimobox-official/dimobox-ollama/releases/tag/v1.0.31
 - Релиз Android (APK+AAB): https://github.com/Dimobox-official/dimobox-ollama/releases/tag/android-v1.6
 - Ollama (движок моделей): https://ollama.com
 - GGUF-модели для импорта: https://huggingface.co/models?library=gguf
