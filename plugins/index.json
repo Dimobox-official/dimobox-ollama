@@ -52,6 +52,23 @@
       "ai_model": "Kimi K2 (2026-12-02)",
       "reviewed_at": "2026-12-02",
       "review_report": "https://github.com/Dimobox-official/dimobox-mod-websearch#readme"
+    },
+    {
+      "name": "GameDev",
+      "version": "1.0.0",
+      "owner": "Dimobox-official",
+      "repo": "dimobox-mod-gamedev",
+      "source": "https://github.com/Dimobox-official/dimobox-mod-gamedev",
+      "license": "MIT",
+      "commit": "1d343c2ff786f70ee4da6523b89247a9968f826e",
+      "reviewed_commit": "1d343c2ff786f70ee4da6523b89247a9968f826e",
+      "archive_sha256": "85ba413d91b5c87a246a1ea78d8973f43682479bc37c30270efb21edc0f75663",
+      "owner_approved": true,
+      "approved_by": "Dimobox",
+      "ai_reviewed": true,
+      "ai_model": "Kimi K2 (2026-12-02)",
+      "reviewed_at": "2026-12-02",
+      "review_report": "https://github.com/Dimobox-official/dimobox-mod-gamedev#readme"
     }
   ]
 }
