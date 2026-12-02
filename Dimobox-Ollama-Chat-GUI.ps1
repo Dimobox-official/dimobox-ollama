@@ -59,8 +59,8 @@ New-Item -ItemType Directory -Path $script:DataRoot -Force | Out-Null
 
 $form=New-Object System.Windows.Forms.Form
 $form.Text='Dimobox Ollama Manager — Чат'
-$form.Size=New-Object System.Drawing.Size(1100,760)
-$form.MinimumSize=New-Object System.Drawing.Size(900,600)
+$form.Size=New-Object System.Drawing.Size(1240,820)
+$form.MinimumSize=New-Object System.Drawing.Size(1080,660)
 $form.StartPosition='CenterScreen'
 $form.Font=New-Object System.Drawing.Font('Segoe UI',10)
 $form.AutoScaleMode=[System.Windows.Forms.AutoScaleMode]::Dpi
@@ -79,8 +79,8 @@ $helpMenuItem=$helpMenu.DropDownItems.Add('Справка по командам 
 $menu.Dock='Top';$form.MainMenuStrip=$menu;$form.Controls.Add($menu)
 
 $split=New-Object System.Windows.Forms.SplitContainer
-$split.Size=New-Object System.Drawing.Size(1100,700);$split.Dock='None';$split.Orientation='Vertical';$split.SplitterDistance=270;$split.Anchor='Top,Bottom,Left,Right'
-$split.Panel1MinSize=185;$split.Panel2MinSize=420
+$split.Size=New-Object System.Drawing.Size(1240,760);$split.Dock='None';$split.Orientation='Vertical';$split.SplitterDistance=286;$split.Anchor='Top,Bottom,Left,Right';$split.SplitterWidth=5;$split.BackColor=[System.Drawing.Color]::FromArgb(45,47,52)
+$split.Panel1MinSize=230;$split.Panel2MinSize=620
 $form.Controls.Add($split)
 $syncClientLayout={if($form.IsDisposed){return};$top=$menu.Bottom;$height=[math]::Max(1,$form.ClientSize.Height-$top);$width=[math]::Max(1,$form.ClientSize.Width);$split.Location=New-Object System.Drawing.Point(0,$top);$split.Size=New-Object System.Drawing.Size($width,$height)}.GetNewClosure()
 $form.Add_SizeChanged($syncClientLayout);&$syncClientLayout
@@ -89,54 +89,55 @@ $sidebar.BackColor=[System.Drawing.Color]::FromArgb(30,31,34)
 $main.BackColor=[System.Drawing.Color]::FromArgb(24,25,28)
 
 $brand=New-Object System.Windows.Forms.Label
-$brand.Text='Dimobox Ollama';$brand.Font=New-Object System.Drawing.Font('Segoe UI Semibold',14)
-$brand.Location=New-Object System.Drawing.Point(16,14);$brand.Size=New-Object System.Drawing.Size(210,30)
+$brand.Text='Dimobox Ollama';$brand.Font=New-Object System.Drawing.Font('Segoe UI Semibold',15)
+$brand.Location=New-Object System.Drawing.Point(18,16);$brand.Size=New-Object System.Drawing.Size(238,32)
 $sidebar.Controls.Add($brand)
 $newButton=New-Object System.Windows.Forms.Button
-$newButton.Text='+  Новый чат';$newButton.Location=New-Object System.Drawing.Point(14,55);$newButton.Size=New-Object System.Drawing.Size(230,38)
-$newButton.Anchor='Top,Left,Right';$newButton.FlatStyle='Flat';$newButton.FlatAppearance.BorderColor=[System.Drawing.Color]::FromArgb(70,72,78)
-$newButton.BackColor=[System.Drawing.Color]::FromArgb(42,43,47);$newButton.ForeColor=[System.Drawing.Color]::White
+$newButton.Text='+  Новый чат';$newButton.Location=New-Object System.Drawing.Point(16,58);$newButton.Size=New-Object System.Drawing.Size(254,42)
+$newButton.Anchor='Top,Left,Right';$newButton.FlatStyle='Flat';$newButton.FlatAppearance.BorderSize=0;$newButton.Font=New-Object System.Drawing.Font('Segoe UI Semibold',10)
+$newButton.BackColor=[System.Drawing.Color]::FromArgb(66,110,220);$newButton.ForeColor=[System.Drawing.Color]::White
 $sidebar.Controls.Add($newButton)
 $sessionSearch=New-Object System.Windows.Forms.TextBox
-$sessionSearch.Location=New-Object System.Drawing.Point(12,101);$sessionSearch.Size=New-Object System.Drawing.Size(236,28);$sessionSearch.Anchor='Top,Left,Right'
-$sessionSearch.Text='Поиск чатов';$sessionSearch.ForeColor=[System.Drawing.Color]::Gray;$sessionSearch.BackColor=[System.Drawing.Color]::FromArgb(42,43,47);$sidebar.Controls.Add($sessionSearch)
-$historyLabel=New-Object System.Windows.Forms.Label;$historyLabel.Text='История чатов';$historyLabel.Location=New-Object System.Drawing.Point(14,136);$historyLabel.Size=New-Object System.Drawing.Size(220,22);$historyLabel.Font=New-Object System.Drawing.Font('Segoe UI Semibold',9);$historyLabel.ForeColor=[System.Drawing.Color]::FromArgb(160,162,170);$sidebar.Controls.Add($historyLabel)
+$sessionSearch.Location=New-Object System.Drawing.Point(16,112);$sessionSearch.Size=New-Object System.Drawing.Size(254,34);$sessionSearch.Anchor='Top,Left,Right'
+$sessionSearch.Text='Поиск чатов';$sessionSearch.Font=New-Object System.Drawing.Font('Segoe UI',9.5);$sessionSearch.ForeColor=[System.Drawing.Color]::Gray;$sessionSearch.BackColor=[System.Drawing.Color]::FromArgb(42,43,47);$sessionSearch.BorderStyle='FixedSingle';$sidebar.Controls.Add($sessionSearch)
+$historyLabel=New-Object System.Windows.Forms.Label;$historyLabel.Text='ИСТОРИЯ ЧАТОВ';$historyLabel.Location=New-Object System.Drawing.Point(18,158);$historyLabel.Size=New-Object System.Drawing.Size(235,22);$historyLabel.Font=New-Object System.Drawing.Font('Segoe UI Semibold',8.5);$historyLabel.ForeColor=[System.Drawing.Color]::FromArgb(160,162,170);$sidebar.Controls.Add($historyLabel)
 $sessionList=New-Object System.Windows.Forms.ListBox
-$sessionList.Location=New-Object System.Drawing.Point(10,160);$sessionList.Size=New-Object System.Drawing.Size(238,414)
+$sessionList.Location=New-Object System.Drawing.Point(12,185);$sessionList.Size=New-Object System.Drawing.Size(260,390)
 $sessionList.Anchor='Top,Bottom,Left,Right';$sessionList.BackColor=[System.Drawing.Color]::FromArgb(30,31,34)
-$sessionList.ForeColor=[System.Drawing.Color]::FromArgb(225,225,230);$sessionList.BorderStyle='None'
-$sessionList.IntegralHeight=$false;$sessionList.DrawMode=[System.Windows.Forms.DrawMode]::Normal
+$sessionList.ForeColor=[System.Drawing.Color]::FromArgb(225,225,230);$sessionList.BorderStyle='None';$sessionList.Font=New-Object System.Drawing.Font('Segoe UI',9.5)
+$sessionList.IntegralHeight=$false;$sessionList.DrawMode=[System.Windows.Forms.DrawMode]::Normal;$sessionList.ItemHeight=28
 $sidebar.Controls.Add($sessionList)
 $credit=New-Object System.Windows.Forms.Label
-$credit.Text='Автор проекта: Dimobox';$credit.Location=New-Object System.Drawing.Point(14,590);$credit.Size=New-Object System.Drawing.Size(230,22)
+$credit.Text='Автор проекта: Dimobox';$credit.Location=New-Object System.Drawing.Point(18,690);$credit.Size=New-Object System.Drawing.Size(240,22)
 $credit.Anchor='Bottom,Left';$credit.ForeColor=[System.Drawing.Color]::FromArgb(160,162,170)
 $sidebar.Controls.Add($credit)
 $credits=@(@{Text='Telegram';Url='https://t.me/dimobox_official'},@{Text='YouTube';Url='https://youtube.com/@dimabox_tests?si=kAxgWQBDacU2y_Vq'},@{Text='Boosty';Url='https://boosty.to/dimobox'})
 $cx=14
 foreach($entry in $credits){
- $link=New-Object System.Windows.Forms.LinkLabel;$link.Text=$entry.Text;$link.Location=New-Object System.Drawing.Point($cx,615)
+ $link=New-Object System.Windows.Forms.LinkLabel;$link.Text=$entry.Text;$link.Location=New-Object System.Drawing.Point($cx,714)
  $link.Size=New-Object System.Drawing.Size(75,22);$link.Anchor='Bottom,Left';$link.LinkColor=[System.Drawing.Color]::FromArgb(151,165,255)
  $url=$entry.Url;$link.Add_LinkClicked({Start-Process $url}.GetNewClosure());$sidebar.Controls.Add($link);$cx+=78
 }
 
 $header=New-Object System.Windows.Forms.Panel
-$header.Dock='Top';$header.Height=98;$header.BackColor=[System.Drawing.Color]::FromArgb(30,31,34);$main.Controls.Add($header)
-$modelLabel=New-Object System.Windows.Forms.Label;$modelLabel.Text='Модель';$modelLabel.Location=New-Object System.Drawing.Point(18,18);$modelLabel.Size=New-Object System.Drawing.Size(68,24);$header.Controls.Add($modelLabel)
-$modelBox=New-Object System.Windows.Forms.ComboBox;$modelBox.DropDownStyle='DropDownList';$modelBox.Location=New-Object System.Drawing.Point(90,13);$modelBox.Size=New-Object System.Drawing.Size(240,30)
+$header.Dock='Top';$header.Height=118;$header.BackColor=[System.Drawing.Color]::FromArgb(30,31,34);$main.Controls.Add($header)
+$activeChatLabel=New-Object System.Windows.Forms.Label;$activeChatLabel.Text='Новый чат';$activeChatLabel.Font=New-Object System.Drawing.Font('Segoe UI Semibold',14);$activeChatLabel.Location=New-Object System.Drawing.Point(18,9);$activeChatLabel.Size=New-Object System.Drawing.Size(300,26);$activeChatLabel.AutoEllipsis=$true;$header.Controls.Add($activeChatLabel)
+$modelLabel=New-Object System.Windows.Forms.Label;$modelLabel.Text='Модель';$modelLabel.Location=New-Object System.Drawing.Point(18,49);$modelLabel.Size=New-Object System.Drawing.Size(68,24);$header.Controls.Add($modelLabel)
+$modelBox=New-Object System.Windows.Forms.ComboBox;$modelBox.DropDownStyle='DropDownList';$modelBox.Location=New-Object System.Drawing.Point(90,44);$modelBox.Size=New-Object System.Drawing.Size(260,30)
 $modelBox.Anchor='Top,Left';$modelBox.BackColor=[System.Drawing.Color]::FromArgb(42,43,47);$modelBox.ForeColor=[System.Drawing.Color]::White;$header.Controls.Add($modelBox)
-$themeLabel=New-Object System.Windows.Forms.Label;$themeLabel.Text='Тема';$themeLabel.Location=New-Object System.Drawing.Point(350,18);$themeLabel.Size=New-Object System.Drawing.Size(48,24);$header.Controls.Add($themeLabel)
-$themeBox=New-Object System.Windows.Forms.ComboBox;$themeBox.DropDownStyle='DropDownList';$themeBox.Location=New-Object System.Drawing.Point(402,13);$themeBox.Size=New-Object System.Drawing.Size(180,30);$themeBox.DisplayMember='Name';$themeBox.BackColor=[System.Drawing.Color]::FromArgb(42,43,47);$themeBox.ForeColor=[System.Drawing.Color]::White
+$themeLabel=New-Object System.Windows.Forms.Label;$themeLabel.Text='Тема';$themeLabel.Location=New-Object System.Drawing.Point(376,49);$themeLabel.Size=New-Object System.Drawing.Size(48,24);$header.Controls.Add($themeLabel)
+$themeBox=New-Object System.Windows.Forms.ComboBox;$themeBox.DropDownStyle='DropDownList';$themeBox.Location=New-Object System.Drawing.Point(426,44);$themeBox.Size=New-Object System.Drawing.Size(170,30);$themeBox.DisplayMember='Name';$themeBox.BackColor=[System.Drawing.Color]::FromArgb(42,43,47);$themeBox.ForeColor=[System.Drawing.Color]::White
 foreach($theme in $script:Themes){[void]$themeBox.Items.Add($theme)};$header.Controls.Add($themeBox)
-$pathButton=New-Object System.Windows.Forms.Button;$pathButton.Text='Папка проекта…';$pathButton.Location=New-Object System.Drawing.Point(18,55);$pathButton.Size=New-Object System.Drawing.Size(140,32)
+$pathButton=New-Object System.Windows.Forms.Button;$pathButton.Text='Папка проекта…';$pathButton.Location=New-Object System.Drawing.Point(18,78);$pathButton.Size=New-Object System.Drawing.Size(140,32)
 $pathButton.Anchor='Top,Left';$pathButton.FlatStyle='Flat';$header.Controls.Add($pathButton)
-$vsButton=New-Object System.Windows.Forms.Button;$vsButton.Text='Открыть IDE';$vsButton.Location=New-Object System.Drawing.Point(168,55);$vsButton.Size=New-Object System.Drawing.Size(140,32)
+$vsButton=New-Object System.Windows.Forms.Button;$vsButton.Text='Открыть IDE';$vsButton.Location=New-Object System.Drawing.Point(168,78);$vsButton.Size=New-Object System.Drawing.Size(130,32)
 $vsButton.Anchor='Top,Left';$vsButton.FlatStyle='Flat';$header.Controls.Add($vsButton)
-$pathLabel=New-Object System.Windows.Forms.Label;$pathLabel.Text='Проект не выбран';$pathLabel.Location=New-Object System.Drawing.Point(320,63);$pathLabel.Size=New-Object System.Drawing.Size(350,22)
+$pathLabel=New-Object System.Windows.Forms.Label;$pathLabel.Text='Проект не выбран';$pathLabel.Location=New-Object System.Drawing.Point(314,83);$pathLabel.Size=New-Object System.Drawing.Size(400,22)
 $pathLabel.Anchor='Top,Left,Right';$pathLabel.AutoEllipsis=$true;$pathLabel.ForeColor=[System.Drawing.Color]::FromArgb(160,162,170);$header.Controls.Add($pathLabel)
 
 $transcript=New-Object System.Windows.Forms.RichTextBox;$transcript.Dock='Fill';$transcript.ReadOnly=$true
 $transcript.BackColor=[System.Drawing.Color]::FromArgb(24,25,28);$transcript.ForeColor=[System.Drawing.Color]::FromArgb(235,235,238)
-$transcript.BorderStyle='None';$transcript.Font=New-Object System.Drawing.Font('Segoe UI',11);$transcript.DetectUrls=$true
+$transcript.BorderStyle='None';$transcript.Font=New-Object System.Drawing.Font('Segoe UI',11.5);$transcript.DetectUrls=$true;$transcript.HideSelection=$false
 $script:TranscriptContextMenu=New-Object System.Windows.Forms.ContextMenuStrip
 $script:CopySelectedTextItem=$script:TranscriptContextMenu.Items.Add('Копировать выделенное')
 $script:AskAboutSelectedTextItem=$script:TranscriptContextMenu.Items.Add('Спросить у модели…')
@@ -169,12 +170,13 @@ $script:AskAboutSelectedTextItem.Add_Click({
  Insert-ComposerText ("Объясни этот фрагмент:`r`n$quoted$suffix`r`n");$status.Text='Вопрос подготовлен — проверь текст и нажми Enter для отправки.'
 })
 $main.Controls.Add($transcript)
-$bottom=New-Object System.Windows.Forms.Panel;$bottom.Dock='Bottom';$bottom.Height=176;$bottom.BackColor=[System.Drawing.Color]::FromArgb(24,25,28);$main.Controls.Add($bottom)
-$attachedLabel=New-Object System.Windows.Forms.Label;$attachedLabel.Text='Файлы не прикреплены';$attachedLabel.Location=New-Object System.Drawing.Point(25,6);$attachedLabel.Size=New-Object System.Drawing.Size(500,22)
-$attachedLabel.ForeColor=[System.Drawing.Color]::FromArgb(160,162,170);$attachedLabel.Anchor='Top,Left,Right';$bottom.Controls.Add($attachedLabel)
+$bottom=New-Object System.Windows.Forms.Panel;$bottom.Dock='Bottom';$bottom.Height=174;$bottom.BackColor=[System.Drawing.Color]::FromArgb(24,25,28);$main.Controls.Add($bottom)
+$attachedLabel=New-Object System.Windows.Forms.Label;$attachedLabel.Text='Файлы не прикреплены';$attachedLabel.Location=New-Object System.Drawing.Point(22,8);$attachedLabel.Size=New-Object System.Drawing.Size(650,20)
+$attachedLabel.ForeColor=[System.Drawing.Color]::FromArgb(160,162,170);$attachedLabel.Anchor='Top,Left,Right';$attachedLabel.AutoEllipsis=$true;$bottom.Controls.Add($attachedLabel)
+$script:AttachmentToolTip=New-Object System.Windows.Forms.ToolTip;$script:AttachmentToolTip.AutoPopDelay=12000;$script:AttachmentToolTip.InitialDelay=350;$script:AttachmentToolTip.ReshowDelay=100
 $inputBox=New-Object System.Windows.Forms.TextBox;$inputBox.Multiline=$true;$inputBox.AcceptsReturn=$true;$inputBox.ScrollBars='Vertical'
-$inputBox.Location=New-Object System.Drawing.Point(18,32);$inputBox.Size=New-Object System.Drawing.Size(670,82);$inputBox.Anchor='Top,Bottom,Left,Right'
-$inputBox.BackColor=[System.Drawing.Color]::FromArgb(42,43,47);$inputBox.ForeColor=[System.Drawing.Color]::White;$inputBox.BorderStyle='FixedSingle';$bottom.Controls.Add($inputBox)
+$inputBox.Location=New-Object System.Drawing.Point(18,34);$inputBox.Size=New-Object System.Drawing.Size(670,78);$inputBox.Anchor='Top,Left,Right'
+$inputBox.BackColor=[System.Drawing.Color]::FromArgb(42,43,47);$inputBox.ForeColor=[System.Drawing.Color]::White;$inputBox.BorderStyle='None';$inputBox.Font=New-Object System.Drawing.Font('Segoe UI',11);$bottom.Controls.Add($inputBox)
 $addButton=New-Object System.Windows.Forms.Button;$addButton.Text='+';$addButton.Font=New-Object System.Drawing.Font('Segoe UI',16)
 $addButton.Location=New-Object System.Drawing.Point(18,124);$addButton.Size=New-Object System.Drawing.Size(44,36);$addButton.Anchor='Bottom,Left'
 $addButton.FlatStyle='Flat';$addButton.BackColor=[System.Drawing.Color]::FromArgb(42,43,47);$bottom.Controls.Add($addButton)
@@ -186,8 +188,14 @@ $applyButton=New-Object System.Windows.Forms.Button;$applyButton.Text='Прим�
 $applyButton.Anchor='Bottom,Right';$applyButton.FlatStyle='Flat';$applyButton.Enabled=$false;$bottom.Controls.Add($applyButton)
 $slashList=New-Object System.Windows.Forms.ListBox;$slashList.Visible=$false;$slashList.Size=New-Object System.Drawing.Size(260,100)
 $slashList.BackColor=[System.Drawing.Color]::FromArgb(38,40,44);$slashList.ForeColor=[System.Drawing.Color]::White;$slashList.BorderStyle='FixedSingle';$bottom.Controls.Add($slashList)
-$status=New-Object System.Windows.Forms.Label;$status.Text='Готово';$status.Location=New-Object System.Drawing.Point(182,132);$status.Size=New-Object System.Drawing.Size(200,24)
-$status.Anchor='Bottom,Left,Right';$status.ForeColor=[System.Drawing.Color]::FromArgb(160,162,170);$bottom.Controls.Add($status)
+$status=New-Object System.Windows.Forms.Label;$status.Text='Готово';$status.Location=New-Object System.Drawing.Point(190,132);$status.Size=New-Object System.Drawing.Size(180,24)
+$status.Anchor='Bottom,Left';$status.AutoEllipsis=$true;$status.ForeColor=[System.Drawing.Color]::FromArgb(160,162,170);$bottom.Controls.Add($status)
+$syncFooterLayout={
+ $width=$bottom.ClientSize.Width;$sendX=[math]::Max(18,$width-$sendButton.Width-18);$applyX=[math]::Max(220,$sendX-$applyButton.Width-12)
+ $sendButton.Location=New-Object System.Drawing.Point($sendX,124);$applyButton.Location=New-Object System.Drawing.Point($applyX,124)
+ $status.Width=[math]::Max(120,$applyX-$status.Left-12);$inputBox.Width=[math]::Max(300,$width-36);$attachedLabel.Width=[math]::Max(300,$width-44)
+}.GetNewClosure()
+$bottom.Add_SizeChanged($syncFooterLayout);&$syncFooterLayout
 $script:ModelRunspace=$null;$script:ModelPowerShell=$null;$script:ModelAsyncHandle=$null
 $modelTimer=New-Object System.Windows.Forms.Timer;$modelTimer.Interval=250
 
@@ -249,6 +257,9 @@ function Set-ChatTheme([string]$Key){
  $newButton.BackColor=$surface;$newButton.ForeColor=$fg;$addButton.BackColor=$surface;$addButton.ForeColor=$fg;$detachButton.BackColor=$surface;$detachButton.ForeColor=$fg
  $pathButton.BackColor=$surface;$pathButton.ForeColor=$fg;$vsButton.BackColor=$surface;$vsButton.ForeColor=$fg
  $sendButton.BackColor=$accent;$sendButton.ForeColor=[System.Drawing.Color]::White;$applyButton.BackColor=$surface;$applyButton.ForeColor=$fg
+ $activeChatLabel.ForeColor=$fg;$modelBox.BackColor=$surface;$modelBox.ForeColor=$fg;$themeBox.BackColor=$surface;$themeBox.ForeColor=$fg
+ $newButton.BackColor=$accent;$newButton.ForeColor=[System.Drawing.Color]::White;$newButton.FlatAppearance.MouseOverBackColor=[System.Drawing.Color]::FromArgb([math]::Min(255,$accent.R+20),[math]::Min(255,$accent.G+20),[math]::Min(255,$accent.B+20))
+ foreach($control in @($credit,$pathLabel,$attachedLabel,$status)){$control.ForeColor=$muted}
  $newButton.FlatAppearance.BorderColor=[System.Drawing.ColorTranslator]::FromHtml($theme.Muted);$pathButton.FlatAppearance.BorderColor=[System.Drawing.ColorTranslator]::FromHtml($theme.Muted);$vsButton.FlatAppearance.BorderColor=[System.Drawing.ColorTranslator]::FromHtml($theme.Muted)
  foreach($button in @($newButton,$pathButton,$vsButton,$addButton,$detachButton,$applyButton)){$button.FlatAppearance.MouseOverBackColor=[System.Drawing.Color]::FromArgb([math]::Min(255,$surface.R+14),[math]::Min(255,$surface.G+14),[math]::Min(255,$surface.B+14));$button.FlatAppearance.MouseDownBackColor=[System.Drawing.Color]::FromArgb([math]::Max(0,$surface.R-12),[math]::Max(0,$surface.G-12),[math]::Max(0,$surface.B-12))}
  $sendButton.FlatAppearance.MouseOverBackColor=[System.Drawing.Color]::FromArgb([math]::Min(255,$accent.R+22),[math]::Min(255,$accent.G+22),[math]::Min(255,$accent.B+22));$sendButton.FlatAppearance.MouseDownBackColor=[System.Drawing.Color]::FromArgb([math]::Max(0,$accent.R-24),[math]::Max(0,$accent.G-24),[math]::Max(0,$accent.B-24))
@@ -276,11 +287,14 @@ function Add-TranscriptLine([string]$Speaker,[string]$Text){
  $selectedTheme=$themeBox.SelectedItem;$foreground=if($selectedTheme){[System.Drawing.ColorTranslator]::FromHtml($selectedTheme.Text)}else{[System.Drawing.Color]::FromArgb(235,235,238)}
  $transcript.SelectionStart=$transcript.TextLength;$transcript.SelectionLength=0
  $isAssistant=$Speaker -eq 'Dimobox';$speakerColor=if($Speaker -eq 'Вы'){[System.Drawing.Color]::FromArgb(145,175,255)}else{[System.Drawing.Color]::FromArgb(163,215,178)}
+ $transcript.SelectionIndent=22;$transcript.SelectionRightIndent=22;$transcript.SelectionAlignment=[System.Windows.Forms.HorizontalAlignment]::Left
+ $transcript.SelectionBackColor=$transcript.BackColor
  $transcript.SelectionColor=$speakerColor;$transcript.SelectionFont=New-Object System.Drawing.Font('Segoe UI Semibold',10)
  $transcript.AppendText("$Speaker`r`n")
- $transcript.SelectionColor=if($isAssistant){$foreground}else{[System.Drawing.Color]::FromArgb(210,212,218)}
- $bodyFontSize=if($isAssistant){12}else{11};$transcript.SelectionFont=New-Object System.Drawing.Font('Segoe UI',$bodyFontSize)
- $transcript.AppendText("$Text`r`n`r`n");$transcript.SelectionStart=$transcript.TextLength;$transcript.ScrollToCaret()
+ $transcript.SelectionColor=if($isAssistant){$foreground}else{[System.Drawing.Color]::FromArgb(220,228,244)}
+ $bodyFontSize=if($isAssistant){12}else{11.5};$transcript.SelectionFont=New-Object System.Drawing.Font('Segoe UI',$bodyFontSize)
+ if(-not $isAssistant){$transcript.SelectionAlignment=[System.Windows.Forms.HorizontalAlignment]::Right;$transcript.SelectionIndent=90;$transcript.SelectionRightIndent=22;$transcript.SelectionBackColor=[System.Drawing.Color]::FromArgb(39,61,96)}
+ $transcript.AppendText("$Text`r`n`r`n");$transcript.SelectionStart=$transcript.TextLength;$transcript.SelectionAlignment=[System.Windows.Forms.HorizontalAlignment]::Left;$transcript.SelectionIndent=22;$transcript.SelectionRightIndent=22;$transcript.ScrollToCaret()
 }
 function Insert-ComposerText([string]$Text){
  $current=$inputBox.Text;$start=[math]::Max(0,[math]::Min($inputBox.SelectionStart,$current.Length));$selectionLength=[math]::Max(0,[math]::Min($inputBox.SelectionLength,$current.Length-$start))
@@ -334,6 +348,7 @@ function Refresh-Sessions {
 }
 function Load-Session($Item){
  if(-not $Item){return};$script:Current=$Item.Data
+ $activeChatLabel.Text=if($script:Current.Title){[string]$script:Current.Title}else{'Новый чат'}
  $script:PendingEdits=@();$applyButton.Enabled=$false
  if(-not $script:Current.Messages){$script:Current | Add-Member Messages @() -Force}
  $transcript.Clear();$script:Attached.Clear()
@@ -347,12 +362,13 @@ function Load-Session($Item){
 }
 function New-Session {
  $script:Current=[pscustomobject]@{Id=[guid]::NewGuid().ToString('N');Title='Новый чат';Model=[string]$modelBox.SelectedItem;Workspace='';Attachments=@();Messages=@();Created=(Get-Date).ToString('o');Updated=(Get-Date).ToString('o')}
+ $activeChatLabel.Text='Новый чат'
  Save-CurrentSession;Refresh-Sessions
  for($i=0;$i -lt $sessionList.Items.Count;$i++){if($sessionList.Items[$i].Id -eq $script:Current.Id){$sessionList.SelectedIndex=$i;break}}
  $transcript.Clear();$script:Attached.Clear();$script:FirstUserStart=-1;$script:LastUserStart=-1;$pathLabel.Text='Проект не выбран';Update-AttachedLabel;$inputBox.Focus()
 }
 function Update-AttachedLabel {
- if($script:Attached.Count -eq 0){$attachedLabel.Text='Файлы не прикреплены'}else{$attachedLabel.Text='Прикреплено: '+(($script:Attached | ForEach-Object {Split-Path -Leaf $_}) -join ', ')}
+ if($script:Attached.Count -eq 0){$attachedLabel.Text='Файлы не прикреплены';$script:AttachmentToolTip.SetToolTip($attachedLabel,'Перетащи файл сюда или нажми «+», чтобы прикрепить.')}else{$attachedLabel.Text="Прикреплено файлов: $($script:Attached.Count)";$script:AttachmentToolTip.SetToolTip($attachedLabel,(($script:Attached | ForEach-Object {Split-Path -Leaf $_}) -join "`r`n"))}
  $detachButton.Enabled=($script:Attached.Count -gt 0)
  if($script:Current){$script:Current.Attachments=@($script:Attached.ToArray());Save-CurrentSession}
 }
@@ -428,7 +444,7 @@ function Get-ExternalBytes([string]$Url,[long]$MaximumBytes){
   $hostName=$uri.DnsSafeHost.ToLowerInvariant();if($hostName -in @('localhost','localhost.localdomain') -or $hostName.EndsWith('.local')){throw 'Локальные адреса заблокированы.'}
   try{$ipLiteral=$null;if([System.Net.IPAddress]::TryParse($hostName,[ref]$ipLiteral)){$addresses=@($ipLiteral)}else{$addresses=@([System.Net.Dns]::GetHostAddresses($hostName))}}catch{throw 'Не удалось проверить адрес сайта.'}
   foreach($ip in $addresses){if($ip.IsIPv4MappedToIPv6){$ip=$ip.MapToIPv4()};$bytes=$ip.GetAddressBytes();$blocked=$ip.IsLoopback -or $ip.IsIPv6LinkLocal -or $ip.IsIPv6SiteLocal -or $ip.IsIPv6Multicast;if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6){$blocked=$blocked -or (($bytes[0] -band 0xfe) -eq 0xfc)};if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork){$blocked=$blocked -or $bytes[0] -eq 0 -or $bytes[0] -eq 10 -or $bytes[0] -eq 127 -or $bytes[0] -ge 224 -or ($bytes[0] -eq 169 -and $bytes[1] -eq 254) -or ($bytes[0] -eq 172 -and $bytes[1] -ge 16 -and $bytes[1] -le 31) -or ($bytes[0] -eq 192 -and $bytes[1] -eq 168) -or ($bytes[0] -eq 100 -and $bytes[1] -ge 64 -and $bytes[1] -le 127)};if($blocked){throw 'Локальные и частные IP-адреса заблокированы.'}}
-  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.22');$response=$null
+  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.23');$response=$null
   try{$response=$client.SendAsync($request,[System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult();$code=[int]$response.StatusCode
    if($code -in @(301,302,303,307,308)){if($hop -ge 5 -or -not $response.Headers.Location){throw 'Слишком много перенаправлений.'};$next=$response.Headers.Location;if(-not $next.IsAbsoluteUri){$next=[Uri]::new($uri,$next)};$currentUrl=$next.AbsoluteUri;continue}
    $null=$response.EnsureSuccessStatusCode();if($response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -gt $MaximumBytes){throw 'Ответ сайта превышает установленный лимит размера.'}
@@ -493,7 +509,7 @@ function Send-Message {
  }
  if(-not $script:Current.Messages){$script:Current.Messages=@()}
  $script:Current.Messages=@($script:Current.Messages)+@(@{role='user';content=$content})
- if($script:Current.Title -eq 'Новый чат'){$script:Current.Title=if($userText.Length -gt 38){$userText.Substring(0,38)+'…'}else{$userText}}
+ if($script:Current.Title -eq 'Новый чат'){$script:Current.Title=if($userText.Length -gt 38){$userText.Substring(0,38)+'…'}else{$userText}};$activeChatLabel.Text=[string]$script:Current.Title
  $script:LastUserStart=$transcript.TextLength;if($script:FirstUserStart -lt 0){$script:FirstUserStart=$script:LastUserStart};Add-TranscriptLine 'Вы' $userText;$inputBox.Clear();Save-CurrentSession;Refresh-Sessions
  $script:Busy=$true;$sendButton.Enabled=$false;$newButton.Enabled=$false;$sessionList.Enabled=$false;$modelBox.Enabled=$false;$status.Text='Модель отвечает…';Show-ThinkingIndicator
  $settings=$null;try{$settings=Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw|ConvertFrom-Json}catch{}
@@ -594,7 +610,7 @@ $sessionSearch.Add_TextChanged({if($sessionSearch.Text -ne 'Поиск чато�
 $sessionList.Add_SelectedIndexChanged({if(-not $script:RefreshingSessions -and $sessionList.SelectedItem){Save-CurrentSession;Load-Session $sessionList.SelectedItem}})
 $sessionMenu=New-Object System.Windows.Forms.ContextMenuStrip
 $renameSessionItem=$sessionMenu.Items.Add('Переименовать чат')
-$renameSessionItem.Add_Click({if(-not $sessionList.SelectedItem){return};$item=$sessionList.SelectedItem;$dialog=New-Object System.Windows.Forms.Form;$dialog.Text='Переименовать чат';$dialog.Size=New-Object System.Drawing.Size(440,145);$dialog.StartPosition='CenterParent';$titleInput=New-Object System.Windows.Forms.TextBox;$titleInput.Text=[string]$item.Title;$titleInput.Location=New-Object System.Drawing.Point(14,14);$titleInput.Size=New-Object System.Drawing.Size(395,28);$ok=New-Object System.Windows.Forms.Button;$ok.Text='Сохранить';$ok.DialogResult=[System.Windows.Forms.DialogResult]::OK;$ok.Location=New-Object System.Drawing.Point(292,55);$ok.Size=New-Object System.Drawing.Size(118,32);$dialog.Controls.Add($titleInput);$dialog.Controls.Add($ok);$dialog.AcceptButton=$ok;if($dialog.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK -and $titleInput.Text.Trim()){$item.Data.Title=$titleInput.Text.Trim();if($script:Current.Id -eq $item.Id){$script:Current.Title=$titleInput.Text.Trim()};Save-CurrentSession;Refresh-Sessions;$status.Text='Название чата сохранено.'};$dialog.Dispose()})
+$renameSessionItem.Add_Click({if(-not $sessionList.SelectedItem){return};$item=$sessionList.SelectedItem;$dialog=New-Object System.Windows.Forms.Form;$dialog.Text='Переименовать чат';$dialog.Size=New-Object System.Drawing.Size(440,145);$dialog.StartPosition='CenterParent';$titleInput=New-Object System.Windows.Forms.TextBox;$titleInput.Text=[string]$item.Title;$titleInput.Location=New-Object System.Drawing.Point(14,14);$titleInput.Size=New-Object System.Drawing.Size(395,28);$ok=New-Object System.Windows.Forms.Button;$ok.Text='Сохранить';$ok.DialogResult=[System.Windows.Forms.DialogResult]::OK;$ok.Location=New-Object System.Drawing.Point(292,55);$ok.Size=New-Object System.Drawing.Size(118,32);$dialog.Controls.Add($titleInput);$dialog.Controls.Add($ok);$dialog.AcceptButton=$ok;if($dialog.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK -and $titleInput.Text.Trim()){$item.Data.Title=$titleInput.Text.Trim();if($script:Current.Id -eq $item.Id){$script:Current.Title=$titleInput.Text.Trim();$activeChatLabel.Text=$script:Current.Title};Save-CurrentSession;Refresh-Sessions;$status.Text='Название чата сохранено.'};$dialog.Dispose()})
 $deleteSessionItem=$sessionMenu.Items.Add('Удалить чат')
 $deleteSessionItem.Add_Click({
  if(-not $sessionList.SelectedItem){return}

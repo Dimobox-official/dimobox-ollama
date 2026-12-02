@@ -68,8 +68,8 @@ $script:Catalog = @(
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Dimobox Ollama Manager'
-$form.Size = New-Object System.Drawing.Size(1020, 680)
-$form.MinimumSize = New-Object System.Drawing.Size(980, 660)
+$form.Size = New-Object System.Drawing.Size(1080, 720)
+$form.MinimumSize = New-Object System.Drawing.Size(1000, 680)
 $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
 $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
@@ -81,19 +81,26 @@ if (Test-Path -LiteralPath $iconPath) { $form.Icon = [System.Drawing.Icon]::Extr
 
 $title = New-Object System.Windows.Forms.Label
 $title.Text = 'Dimobox Ollama Manager'
-$title.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 20)
-$title.Location = New-Object System.Drawing.Point(24, 14)
-$title.Size = New-Object System.Drawing.Size(460, 38)
+$title.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 21)
+$title.Location = New-Object System.Drawing.Point(22, 8)
+$title.Size = New-Object System.Drawing.Size(470, 36)
 $form.Controls.Add($title)
+$managerSubtitle = New-Object System.Windows.Forms.Label
+$managerSubtitle.Text = 'МОДЕЛИ  ·  ЧАТ  ·  НАСТРОЙКИ'
+$managerSubtitle.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 8)
+$managerSubtitle.ForeColor = [System.Drawing.Color]::FromArgb(160,162,170)
+$managerSubtitle.Location = New-Object System.Drawing.Point(25, 43)
+$managerSubtitle.Size = New-Object System.Drawing.Size(350, 20)
+$form.Controls.Add($managerSubtitle)
 $themeLabel = New-Object System.Windows.Forms.Label
 $themeLabel.Text = 'Тема'
-$themeLabel.Location = New-Object System.Drawing.Point(500, 24)
+$themeLabel.Location = New-Object System.Drawing.Point(790, 22)
 $themeLabel.Size = New-Object System.Drawing.Size(46, 24)
 $themeLabel.Anchor = 'Top,Right'
 $form.Controls.Add($themeLabel)
 $themeBox = New-Object System.Windows.Forms.ComboBox
 $themeBox.DropDownStyle = 'DropDownList'
-$themeBox.Location = New-Object System.Drawing.Point(548, 18)
+$themeBox.Location = New-Object System.Drawing.Point(840, 16)
 $themeBox.Size = New-Object System.Drawing.Size(172, 30)
 $themeBox.Anchor = 'Top,Right'
 $themeBox.DisplayMember = 'Name'
@@ -101,12 +108,12 @@ foreach($theme in $script:Themes){[void]$themeBox.Items.Add($theme)}
 $form.Controls.Add($themeBox)
 
 $tabs = New-Object System.Windows.Forms.TabControl
-$tabs.Location = New-Object System.Drawing.Point(24, 60)
-$tabs.Size = New-Object System.Drawing.Size(972, 510)
+$tabs.Location = New-Object System.Drawing.Point(20, 68)
+$tabs.Size = New-Object System.Drawing.Size(1040, 576)
 $tabs.Anchor = 'Top,Bottom,Left,Right'
 $tabs.DrawMode = [System.Windows.Forms.TabDrawMode]::OwnerDrawFixed
 $tabs.SizeMode = [System.Windows.Forms.TabSizeMode]::Fixed
-$tabs.ItemSize = New-Object System.Drawing.Size(128, 28)
+$tabs.ItemSize = New-Object System.Drawing.Size(144, 32)
 $tabs.Add_DrawItem({
     $currentTheme = $script:Themes | Where-Object Key -eq $script:ManagerTheme | Select-Object -First 1
     if (-not $currentTheme) { $currentTheme = $script:Themes[0] }
@@ -364,7 +371,7 @@ $storeSafety=New-Object System.Windows.Forms.Label;$storeSafety.Text='Одобр
 
 $authorLabel = New-Object System.Windows.Forms.Label
 $authorLabel.Text = 'Автор: Dimobox'
-$authorLabel.Location = New-Object System.Drawing.Point(24, 550)
+$authorLabel.Location = New-Object System.Drawing.Point(24, 650)
 $authorLabel.Size = New-Object System.Drawing.Size(140, 25)
 $authorLabel.Anchor = 'Bottom,Left'
 $form.Controls.Add($authorLabel)
@@ -379,7 +386,7 @@ foreach ($link in $links) {
     $linkLabel.Text = $link.Text
     $linkLabel.LinkColor = [System.Drawing.Color]::FromArgb(159, 146, 255)
     $linkLabel.ActiveLinkColor = [System.Drawing.Color]::White
-    $linkLabel.Location = New-Object System.Drawing.Point($linkX, 550)
+    $linkLabel.Location = New-Object System.Drawing.Point($linkX, 650)
     $linkLabel.Size = New-Object System.Drawing.Size(90, 25)
 $linkLabel.Anchor = 'Bottom,Left'
     $linkUrl = $link.Url
@@ -392,12 +399,13 @@ function Set-ManagerTheme([string]$Key){
  $theme=$script:Themes|Where-Object Key -eq $Key|Select-Object -First 1;if(-not $theme){$theme=$script:Themes[0]}
  $script:ManagerTheme=$theme.Key
  $base=[System.Drawing.ColorTranslator]::FromHtml($theme.Base);$side=[System.Drawing.ColorTranslator]::FromHtml($theme.Side);$surface=[System.Drawing.ColorTranslator]::FromHtml($theme.Surface);$inputColor=[System.Drawing.ColorTranslator]::FromHtml($theme.Input);$fg=[System.Drawing.ColorTranslator]::FromHtml($theme.Text);$muted=[System.Drawing.ColorTranslator]::FromHtml($theme.Muted);$accent=[System.Drawing.ColorTranslator]::FromHtml($theme.Accent)
- $form.BackColor=$base;$form.ForeColor=$fg;$title.ForeColor=$fg;$themeLabel.ForeColor=$fg;$themeBox.BackColor=$surface;$themeBox.ForeColor=$fg;$tabs.BackColor=$base;$tabs.Invalidate()
+ $form.BackColor=$base;$form.ForeColor=$fg;$title.ForeColor=$fg;$managerSubtitle.ForeColor=$muted;$themeLabel.ForeColor=$fg;$themeBox.BackColor=$surface;$themeBox.ForeColor=$fg;$tabs.BackColor=$base;$tabs.Invalidate()
  $installedLayout.BackColor=$base;$installedActions.BackColor=$base
  foreach($page in @($installedPage,$catalogPage,$permissionsPage,$pluginsPage,$pluginStorePage)){$page.BackColor=$base;$page.ForeColor=$fg}
- foreach($control in @($installedList,$catalogList,$pluginList,$storeList)){$control.BackColor=$surface;$control.ForeColor=$fg}
+ foreach($control in @($installedList,$catalogList,$pluginList,$storeList)){$control.BackColor=$surface;$control.ForeColor=$fg;$control.Font=New-Object System.Drawing.Font('Segoe UI',10)}
  foreach($control in @($customTag,$folderText,$storeDetails)){$control.BackColor=$inputColor;$control.ForeColor=$fg}
- foreach($control in @($refreshButton,$openButton,$consoleButton,$deleteButton,$installButton,$browseFolderButton,$savePermissionsButton,$pluginCloneButton,$pluginInstallButton,$pluginToggleButton,$pluginAnalyzeButton,$pluginRemoveButton,$storeRefreshButton,$storeInstallButton,$storeSubmitButton)){$control.BackColor=$surface;$control.ForeColor=$fg}
+ foreach($control in @($refreshButton,$openButton,$consoleButton,$deleteButton,$installButton,$browseFolderButton,$savePermissionsButton,$pluginCloneButton,$pluginInstallButton,$pluginToggleButton,$pluginAnalyzeButton,$pluginRemoveButton,$storeRefreshButton,$storeInstallButton,$storeSubmitButton)){$control.UseVisualStyleBackColor=$false;$control.FlatStyle='Flat';$control.FlatAppearance.BorderSize=1;$control.FlatAppearance.BorderColor=$muted;$control.FlatAppearance.MouseOverBackColor=[System.Drawing.Color]::FromArgb([math]::Min(255,$surface.R+14),[math]::Min(255,$surface.G+14),[math]::Min(255,$surface.B+14));$control.FlatAppearance.MouseDownBackColor=[System.Drawing.Color]::FromArgb([math]::Max(0,$surface.R-12),[math]::Max(0,$surface.G-12),[math]::Max(0,$surface.B-12));$control.Cursor=[System.Windows.Forms.Cursors]::Hand;$control.Font=New-Object System.Drawing.Font('Segoe UI Semibold',9);$control.BackColor=$surface;$control.ForeColor=$fg}
+ foreach($control in @($openButton,$installButton,$savePermissionsButton,$storeInstallButton)){$control.BackColor=$accent;$control.ForeColor=[System.Drawing.Color]::White;$control.FlatAppearance.BorderSize=0;$control.FlatAppearance.MouseOverBackColor=[System.Drawing.Color]::FromArgb([math]::Min(255,$accent.R+20),[math]::Min(255,$accent.G+20),[math]::Min(255,$accent.B+20))}
  foreach($control in @($folderCheck,$internetCheck,$projectReadCheck,$projectEditCheck,$gitCheck,$autoApproveEditsCheck,$autoApproveCommitCheck,$autoApprovePushCheck,$autoApprovePublishCheck,$autoApprovePluginCheck,$autoApproveDeleteCheck,$autoApproveDownloadsCheck,$catalogLabel,$customLabel,$pluginNote,$permissionNote,$permissionsStatus,$pluginStatus,$installStatus,$authorLabel,$installedLabel,$storeHeading,$storeIntro,$storeSafety)){$control.ForeColor=$fg;$control.BackColor=$base}
  foreach($control in $form.Controls){if($control -is [System.Windows.Forms.LinkLabel]){$control.LinkColor=$accent;$control.ForeColor=$accent}}
  $installProgress.ForeColor=$accent
@@ -426,7 +434,7 @@ function Refresh-PluginStore {
  $storeList.Items.Clear();$storeDetails.Clear();$storeInstallButton.Enabled=$false
  $pluginStorePage.UseWaitCursor=$true;[System.Windows.Forms.Application]::DoEvents()
  try{
-  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.22'; Accept='application/json' } -TimeoutSec 30
+  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.23'; Accept='application/json' } -TimeoutSec 30
   if([int]$catalog.schema_version -ne 1 -or -not ($catalog.PSObject.Properties.Name -contains 'entries')){throw 'Неподдерживаемый формат каталога.'}
   $script:PluginCatalog=@($catalog.entries|Where-Object {$_.owner_approved -eq $true -and $_.approved_by -eq 'Dimobox' -and $_.ai_reviewed -eq $true -and $_.reviewed_commit -eq $_.commit -and $_.commit -match '^[a-f0-9]{40}$' -and $_.archive_sha256 -match '^[a-fA-F0-9]{64}$' -and $_.owner -match '^[A-Za-z0-9_.-]+$' -and $_.repo -match '^[A-Za-z0-9_.-]+$' -and $_.source -eq ("https://github.com/"+$_.owner+"/"+$_.repo) -and $_.license -and $_.name -and $_.version -and $_.review_report -and $_.reviewed_at -and $_.ai_model})
   foreach($entry in $script:PluginCatalog){[void]$storeList.Items.Add([pscustomobject]@{Entry=$entry;Display="$($entry.name)  v$($entry.version)  |  $($entry.license)  |  одобрено Dimobox"})}
