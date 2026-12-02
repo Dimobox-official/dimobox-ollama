@@ -294,16 +294,16 @@ $gitCheck.Location = New-Object System.Drawing.Point(16, 220)
 $gitCheck.Size = New-Object System.Drawing.Size(920, 30)
 $permissionsPage.Controls.Add($gitCheck)
 $desktopViewCheck=New-Object System.Windows.Forms.CheckBox
-$desktopViewCheck.Text='Разрешить отправлять снимок рабочего стола выбранной локальной модели'
+$desktopViewCheck.Text='Постоянно разрешать снимок рабочего стола для локальной модели'
 $desktopViewCheck.Location=New-Object System.Drawing.Point(16,255);$desktopViewCheck.Size=New-Object System.Drawing.Size(920,30);$permissionsPage.Controls.Add($desktopViewCheck)
 $desktopControlCheck=New-Object System.Windows.Forms.CheckBox
-$desktopControlCheck.Text='Разрешить ИИ перемещать мышь, нажимать ЛКМ/ПКМ и прокручивать колесо по координатам'
+$desktopControlCheck.Text='Постоянно разрешать ИИ управлять мышью: перемещать, ЛКМ/ПКМ и колесо'
 $desktopControlCheck.Location=New-Object System.Drawing.Point(16,287);$desktopControlCheck.Size=New-Object System.Drawing.Size(920,30);$permissionsPage.Controls.Add($desktopControlCheck)
 $sandboxRunCheck=New-Object System.Windows.Forms.CheckBox
 $sandboxRunCheck.Text='Разрешить запуск команд в отдельной Windows Sandbox (сеть выключена; отдельная папка)'
 $sandboxRunCheck.Location=New-Object System.Drawing.Point(16,319);$sandboxRunCheck.Size=New-Object System.Drawing.Size(920,30);$permissionsPage.Controls.Add($sandboxRunCheck)
 $permissionNote = New-Object System.Windows.Forms.Label
-$permissionNote.Text = 'Снимки и управление мышью выключены изначально. Включай их только при необходимости. Запуск из песочницы доступен, если Windows Sandbox установлена; в гостевую систему передаётся только её отдельная рабочая папка.'
+$permissionNote.Text = 'Переключатели снимков и мыши сохраняются сразу и действуют до выключения здесь; повторного запроса не будет. Снимки отправляются только локальной модели Ollama. Windows Sandbox использует отдельную рабочую папку.'
 $permissionNote.Location = New-Object System.Drawing.Point(16, 352)
 $permissionNote.Size = New-Object System.Drawing.Size(920, 52)
 $permissionsPage.Controls.Add($permissionNote)
@@ -443,7 +443,7 @@ function Refresh-PluginStore {
  $storeList.Items.Clear();$storeDetails.Clear();$storeInstallButton.Enabled=$false
  $pluginStorePage.UseWaitCursor=$true;[System.Windows.Forms.Application]::DoEvents()
  try{
-  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.25'; Accept='application/json' } -TimeoutSec 30
+  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.26'; Accept='application/json' } -TimeoutSec 30
   if([int]$catalog.schema_version -ne 1 -or -not ($catalog.PSObject.Properties.Name -contains 'entries')){throw 'Неподдерживаемый формат каталога.'}
   $script:PluginCatalog=@($catalog.entries|Where-Object {$_.owner_approved -eq $true -and $_.approved_by -eq 'Dimobox' -and $_.ai_reviewed -eq $true -and $_.reviewed_commit -eq $_.commit -and $_.commit -match '^[a-f0-9]{40}$' -and $_.archive_sha256 -match '^[a-fA-F0-9]{64}$' -and $_.owner -match '^[A-Za-z0-9_.-]+$' -and $_.repo -match '^[A-Za-z0-9_.-]+$' -and $_.source -eq ("https://github.com/"+$_.owner+"/"+$_.repo) -and $_.license -and $_.name -and $_.version -and $_.review_report -and $_.reviewed_at -and $_.ai_model})
   foreach($entry in $script:PluginCatalog){[void]$storeList.Items.Add([pscustomobject]@{Entry=$entry;Display="$($entry.name)  v$($entry.version)  |  $($entry.license)  |  одобрено Dimobox"})}
@@ -815,6 +815,19 @@ if (Test-Path -LiteralPath $script:SettingsPath) {
         $savedTheme=[string]$settings.Theme;$themeItem=$script:Themes|Where-Object Key -eq $savedTheme|Select-Object -First 1;if($themeItem){$themeBox.SelectedItem=$themeItem}
     } catch { }
 }
+function Save-PersistentDesktopPermissions {
+    $stored=@{}
+    if(Test-Path -LiteralPath $script:SettingsPath){try{$existing=Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw|ConvertFrom-Json;foreach($property in $existing.PSObject.Properties){$stored[$property.Name]=$property.Value}}catch{}}
+    $stored.AllowDesktopView=[bool]$desktopViewCheck.Checked
+    $stored.AllowDesktopControl=[bool]$desktopControlCheck.Checked
+    $parent=Split-Path -Parent $script:SettingsPath;New-Item -ItemType Directory -Path $parent -Force|Out-Null
+    [System.IO.File]::WriteAllText($script:SettingsPath,($stored|ConvertTo-Json -Depth 20),(New-Object System.Text.UTF8Encoding($false)))
+    $viewState=if($desktopViewCheck.Checked){'включены'}else{'выключены'};$mouseState=if($desktopControlCheck.Checked){'включено'}else{'выключено'}
+    $permissionNote.Text="Сохраняется автоматически. Снимки рабочего стола: $viewState; управление мышью: $mouseState. Разрешения действуют до выключения здесь; повторного запроса не будет."
+    $permissionsStatus.Text='Разрешение снимка и мыши сохранено на этом компьютере; оно действует до выключения переключателя.'
+}
+$desktopViewCheck.Add_CheckedChanged({try{Save-PersistentDesktopPermissions}catch{$permissionsStatus.Text='Не удалось сохранить разрешение снимка: '+$_.Exception.Message}})
+$desktopControlCheck.Add_CheckedChanged({try{Save-PersistentDesktopPermissions}catch{$permissionsStatus.Text='Не удалось сохранить разрешение мыши: '+$_.Exception.Message}})
 $themeBox.Add_SelectedIndexChanged({if($themeBox.SelectedItem){Set-ManagerTheme ([string]$themeBox.SelectedItem.Key);Save-ManagerTheme ([string]$themeBox.SelectedItem.Key)}})
 $tabs.Add_SelectedIndexChanged({if($tabs.SelectedTab -eq $permissionsPage){$permissionsPage.AutoScrollPosition=New-Object System.Drawing.Point(0,0)}})
 

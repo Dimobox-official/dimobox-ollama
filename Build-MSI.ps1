@@ -54,7 +54,7 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
 $obj = Join-Path $dist 'Dimobox-Ollama-Setup.wixobj'
-$msi = Join-Path $dist 'Dimobox-Ollama-Setup-1.0.25-x64.msi'
+$msi = Join-Path $dist 'Dimobox-Ollama-Setup-1.0.26-x64.msi'
 
 Push-Location $root
 try {
