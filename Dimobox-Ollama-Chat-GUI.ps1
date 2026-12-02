@@ -475,7 +475,7 @@ $menu=New-Object System.Windows.Forms.MenuStrip
 $fileMenu=$menu.Items.Add('Файл');$editMenu=$menu.Items.Add('Правка');$toolsMenu=$menu.Items.Add('Инструменты');$viewMenu=$menu.Items.Add('Вид');$helpMenu=$menu.Items.Add('Справка')
 $newChatMenu=$fileMenu.DropDownItems.Add('Новый чат');$attachMenu=$fileMenu.DropDownItems.Add('Прикрепить файлы…');$cameraMenu=$fileMenu.DropDownItems.Add('Открыть камеру Windows');$projectMenu=$fileMenu.DropDownItems.Add('Выбрать папку проекта…');$openIdeMenu=$fileMenu.DropDownItems.Add('Открыть проект в IDE');$exportMenu=$fileMenu.DropDownItems.Add('Экспортировать чат…');$fileMenu.DropDownItems.Add('-')|Out-Null;$exitMenu=$fileMenu.DropDownItems.Add('Выход')
 $copyMenu=$editMenu.DropDownItems.Add('Копировать переписку');$clearInputMenu=$editMenu.DropDownItems.Add('Очистить поле ввода')
-$terminalMenu=$toolsMenu.DropDownItems.Add('Терминал в папке проекта');$browserMenu=$toolsMenu.DropDownItems.Add('Открыть браузер…');$screenMenu=$toolsMenu.DropDownItems.Add('Снимок рабочего стола');$sandboxFolderMenu=$toolsMenu.DropDownItems.Add('Открыть папку рабочей среды');$gitStatusMenu=$toolsMenu.DropDownItems.Add('Git: статус');$gitDiffMenu=$toolsMenu.DropDownItems.Add('Git: изменения')
+$terminalMenu=$toolsMenu.DropDownItems.Add('Терминал в папке проекта');$browserMenu=$toolsMenu.DropDownItems.Add('Открыть браузер…');$screenMenu=$toolsMenu.DropDownItems.Add('Снимок рабочего стола');$sandboxFolderMenu=$toolsMenu.DropDownItems.Add('Открыть папку рабочей среды');$gitStatusMenu=$toolsMenu.DropDownItems.Add('Git: статус');$gitDiffMenu=$toolsMenu.DropDownItems.Add('Git: изменения');$visionMenu=$toolsMenu.DropDownItems.Add('Скачать модель со зрением…')
 $themeMenu=$viewMenu.DropDownItems.Add('Тема');foreach($theme in $script:Themes){$themeItem=$themeMenu.DropDownItems.Add($theme.Name);$themeObject=$theme;$themeItem.Add_Click({if($themeObject){$themeBox.SelectedItem=$themeObject}}.GetNewClosure())}
 $fontSizeMenu=$viewMenu.DropDownItems.Add('Размер текста чата');foreach($sizeOption in @(@('Мелкий',10.0),@('Обычный',11.5),@('Крупный',13.5))){$sizeValue=[float]$sizeOption[1];$sizeItem=$fontSizeMenu.DropDownItems.Add([string]$sizeOption[0]);$sizeItem.Add_Click({Set-ChatTextSize $sizeValue}.GetNewClosure())}
 $helpMenuItem=$helpMenu.DropDownItems.Add('Справка по командам (/help)');$aboutMenu=$helpMenu.DropDownItems.Add('Ссылки автора')
@@ -748,7 +748,9 @@ $main.Controls.SetChildIndex($bottom,1)
 $main.Controls.SetChildIndex($transcript,0)
 
 $script:ModelRunspace=$null;$script:ModelPowerShell=$null;$script:ModelAsyncHandle=$null
+$script:PullRunspace=$null;$script:PullPowerShell=$null;$script:PullHandle=$null;$script:PullModel=''
 $modelTimer=New-Object System.Windows.Forms.Timer;$modelTimer.Interval=250
+$pullTimer=New-Object System.Windows.Forms.Timer;$pullTimer.Interval=500
 $fadeTimer=New-Object System.Windows.Forms.Timer;$fadeTimer.Interval=15
 $fadeTimer.Add_Tick({$form.Opacity=[math]::Min(1.0,$form.Opacity+0.09);if($form.Opacity -ge 1){$fadeTimer.Stop()}})
 
@@ -1059,6 +1061,19 @@ function Add-DesktopScreenshot {
  $path=Save-DesktopScreenshot;if(-not $path){$status.Text='Не удалось определить область рабочего стола.';return}
  Add-Files @($path);$status.Text='Снимок добавлен к чату. Отправь вопрос по экрану; он останется на этом ПК.'
 }
+function Update-ModelList([string]$SelectModel=''){
+ $selected=if($SelectModel){$SelectModel}else{[string]$modelBox.SelectedItem}
+ $modelBox.Items.Clear()
+ try{$tags=Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 3;foreach($m in $tags.models){[void]$modelBox.Items.Add([string]$m.name)}}catch{$status.Text='Ollama недоступна. Запустите её через менеджер.'}
+ if($selected -and $modelBox.Items.Contains($selected)){$modelBox.SelectedItem=$selected}elseif($modelBox.Items.Count -gt 0){$modelBox.SelectedIndex=0}
+}
+function Start-VisionModelPull([string]$VisionModel){
+ $script:PullModel=$VisionModel
+ $script:PullRunspace=[System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace();$script:PullRunspace.ApartmentState='MTA';$script:PullRunspace.ThreadOptions='ReuseThread';$script:PullRunspace.Open()
+ $script:PullPowerShell=[powershell]::Create();$script:PullPowerShell.Runspace=$script:PullRunspace
+ [void]$script:PullPowerShell.AddScript('param($m) $env:OLLAMA_HOST=''http://127.0.0.1:11434''; & ollama pull $m 2>&1 | Out-String');[void]$script:PullPowerShell.AddArgument($VisionModel)
+ $script:PullHandle=$script:PullPowerShell.BeginInvoke();$pullTimer.Start()
+}
 function Open-SandboxWorkspace {
  New-Item -ItemType Directory -Path $script:SandboxWorkspace -Force|Out-Null
  if($script:Current){$script:Current.Workspace=$script:SandboxWorkspace;$pathLabel.Text=$script:SandboxWorkspace;Save-CurrentSession}
@@ -1229,7 +1244,7 @@ function Get-ExternalBytes([string]$Url,[long]$MaximumBytes){
   $hostName=$uri.DnsSafeHost.ToLowerInvariant();if($hostName -in @('localhost','localhost.localdomain') -or $hostName.EndsWith('.local')){throw 'Локальные адреса заблокированы.'}
   try{$ipLiteral=$null;if([System.Net.IPAddress]::TryParse($hostName,[ref]$ipLiteral)){$addresses=@($ipLiteral)}else{$addresses=@([System.Net.Dns]::GetHostAddresses($hostName))}}catch{throw 'Не удалось проверить адрес сайта.'}
   foreach($ip in $addresses){if($ip.IsIPv4MappedToIPv6){$ip=$ip.MapToIPv4()};$bytes=$ip.GetAddressBytes();$blocked=$ip.IsLoopback -or $ip.IsIPv6LinkLocal -or $ip.IsIPv6SiteLocal -or $ip.IsIPv6Multicast;if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6){$blocked=$blocked -or (($bytes[0] -band 0xfe) -eq 0xfc)};if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork){$blocked=$blocked -or $bytes[0] -eq 0 -or $bytes[0] -eq 10 -or $bytes[0] -eq 127 -or $bytes[0] -ge 224 -or ($bytes[0] -eq 169 -and $bytes[1] -eq 254) -or ($bytes[0] -eq 172 -and $bytes[1] -ge 16 -and $bytes[1] -le 31) -or ($bytes[0] -eq 192 -and $bytes[1] -eq 168) -or ($bytes[0] -eq 100 -and $bytes[1] -ge 64 -and $bytes[1] -le 127)};if($blocked){throw 'Локальные и частные IP-адреса заблокированы.'}}
-  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.29');$response=$null
+  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.30');$response=$null
   try{$response=$client.SendAsync($request,[System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult();$code=[int]$response.StatusCode
    if($code -in @(301,302,303,307,308)){if($hop -ge 5 -or -not $response.Headers.Location){throw 'Слишком много перенаправлений.'};$next=$response.Headers.Location;if(-not $next.IsAbsoluteUri){$next=[Uri]::new($uri,$next)};$currentUrl=$next.AbsoluteUri;continue}
    $null=$response.EnsureSuccessStatusCode();if($response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -gt $MaximumBytes){throw 'Ответ сайта превышает установленный лимит размера.'}
@@ -1517,6 +1532,23 @@ return [pscustomobject]@{Answer='Достигнут лимит веб-поиск
  }catch{$script:Busy=$false;$sendButton.Enabled=$true;$newButton.Enabled=$true;$sessionList.Enabled=$true;$modelBox.Enabled=$true;$status.Text='Не удалось запустить запрос: '+$_.Exception.Message;Add-TranscriptLine 'Ошибка' ('Не удалось запустить запрос: '+$_.Exception.Message);$script:Current.Messages=@($script:Current.Messages)+@(@{role='assistant';content='Не удалось запустить запрос: '+$_.Exception.Message});Save-CurrentSession;Refresh-Sessions}
 }
 $screenMenu.Add_Click({Add-DesktopScreenshot})
+$visionMenu.Add_Click({
+ if($script:PullHandle -and -not $script:PullHandle.IsCompleted){$status.Text=(L 'Модель уже скачивается — дождитесь завершения.' 'A model download is already in progress.');return}
+ $ollamaCmd=Get-Command ollama.exe -ErrorAction SilentlyContinue;if(-not $ollamaCmd){$status.Text=(L 'Ollama не найдена в PATH. Установите её через менеджер.' 'Ollama was not found in PATH. Install it via the manager.');return}
+ $choice=[System.Windows.Forms.MessageBox]::Show((L "Скачать модель со зрением для автопилота и анализа снимков экрана?`n`nДа — qwen2.5vl:3b (около 3 ГБ, быстрая)`nНет — llava:7b (около 4,7 ГБ)`nОтмена — ничего не скачивать`n`nСкачивание идёт в фоне, работать можно дальше." "Download a vision model for the autopilot and screenshot analysis?`n`nYes — qwen2.5vl:3b (about 3 GB, fast)`nNo — llava:7b (about 4.7 GB)`nCancel — do not download`n`nThe download runs in the background; you can keep working."),(L 'Модель со зрением' 'Vision model'),[System.Windows.Forms.MessageBoxButtons]::YesNoCancel,[System.Windows.Forms.MessageBoxIcon]::Question)
+ $visionModel=$null;if($choice -eq [System.Windows.Forms.DialogResult]::Yes){$visionModel='qwen2.5vl:3b'}elseif($choice -eq [System.Windows.Forms.DialogResult]::No){$visionModel='llava:7b'}else{return}
+ if($modelBox.Items.Contains($visionModel)){$modelBox.SelectedItem=$visionModel;$status.Text=(L "Модель $visionModel уже установлена и выбрана." "Model $visionModel is already installed and selected.");return}
+ Start-VisionModelPull $visionModel
+ $status.Text=(L "Скачивается $visionModel — это несколько минут, можно продолжать работать." "Downloading $visionModel — a few minutes; you can keep working.")
+})
+$pullTimer.Add_Tick({
+ if(-not $script:PullHandle -or -not $script:PullHandle.IsCompleted){return}
+ $pullTimer.Stop();$ok=$true;$err=''
+ try{$null=@($script:PullPowerShell.EndInvoke($script:PullHandle));if($script:PullPowerShell.Streams.Error.Count -gt 0){$ok=$false;$err=[string]$script:PullPowerShell.Streams.Error[0].Exception.Message}}catch{$ok=$false;$err=$_.Exception.Message}
+ $pulledModel=$script:PullModel
+ if($script:PullPowerShell){try{$script:PullPowerShell.Dispose()}catch{};$script:PullPowerShell=$null};if($script:PullRunspace){try{$script:PullRunspace.Close()}catch{};try{$script:PullRunspace.Dispose()}catch{};$script:PullRunspace=$null};$script:PullHandle=$null
+ if($ok){Update-ModelList $pulledModel;$status.Text=(L "Модель $pulledModel скачана и выбрана — автопилот и анализ снимков готовы к работе." "Model $pulledModel downloaded and selected — autopilot and screenshot analysis are ready.")}else{$status.Text=(L 'Не удалось скачать модель: ' 'Failed to download the model: ')+$err}
+})
 $sandboxFolderMenu.Add_Click({try{Open-SandboxWorkspace;$status.Text='Папка изолированной рабочей среды открыта.'}catch{$status.Text=$_.Exception.Message}})
 $attachMenu.Add_Click({$addButton.PerformClick()})
 $cameraMenu.Add_Click({try{Start-Process 'microsoft.windows.camera:';$status.Text='Камера открыта. Сними и сохрани фото, затем прикрепи его кнопкой +.'}catch{$status.Text='Не удалось открыть приложение «Камера»: '+$_.Exception.Message}})
@@ -1628,10 +1660,10 @@ $inputBox.Add_TextChanged({
 $slashList.Add_DoubleClick({if($slashList.SelectedItem){$inputBox.Text=[string]$slashList.SelectedItem+' ';$inputBox.SelectionStart=$inputBox.TextLength;$inputBox.Focus();$slashList.Visible=$false}})
 $modelBox.Add_SelectedIndexChanged({if($script:Current){$script:Current.Model=[string]$modelBox.SelectedItem;Save-CurrentSession}})
 $themeBox.Add_SelectedIndexChanged({if($themeBox.SelectedItem){Set-ChatTheme ([string]$themeBox.SelectedItem.Key);Save-ThemeSetting ([string]$themeBox.SelectedItem.Key)}})
-$form.Add_FormClosing({Save-CurrentSession;if($script:VoiceEngine){Stop-VoiceInput};if($modelTimer.Enabled){$modelTimer.Stop()};if($script:ModelPowerShell){try{$script:ModelPowerShell.Stop()}catch{};try{$script:ModelPowerShell.Dispose()}catch{};$script:ModelPowerShell=$null};if($script:ModelRunspace){try{$script:ModelRunspace.Close()}catch{};try{$script:ModelRunspace.Dispose()}catch{};$script:ModelRunspace=$null}})
+$form.Add_FormClosing({Save-CurrentSession;if($script:VoiceEngine){Stop-VoiceInput};if($modelTimer.Enabled){$modelTimer.Stop()};if($pullTimer.Enabled){$pullTimer.Stop()};if($script:PullPowerShell){try{$script:PullPowerShell.Stop()}catch{};try{$script:PullPowerShell.Dispose()}catch{};$script:PullPowerShell=$null};if($script:PullRunspace){try{$script:PullRunspace.Close()}catch{};try{$script:PullRunspace.Dispose()}catch{};$script:PullRunspace=$null};if($script:ModelPowerShell){try{$script:ModelPowerShell.Stop()}catch{};try{$script:ModelPowerShell.Dispose()}catch{};$script:ModelPowerShell=$null};if($script:ModelRunspace){try{$script:ModelRunspace.Close()}catch{};try{$script:ModelRunspace.Dispose()}catch{};$script:ModelRunspace=$null}})
 $form.Add_Shown({
  $fadeTimer.Start()
- try{$tags=Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2;foreach($m in $tags.models){[void]$modelBox.Items.Add([string]$m.name)}}catch{$status.Text='Ollama недоступна. Запустите её через менеджер.'}
+ Update-ModelList
  try{$prefs=Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw|ConvertFrom-Json;$savedTheme=[string]$prefs.Theme;$themeItem=$script:Themes|Where-Object Key -eq $savedTheme|Select-Object -First 1;if($themeItem){$themeBox.SelectedItem=$themeItem};if($prefs.ChatFontSize){$script:ChatTextSize=[float]$prefs.ChatFontSize};if($prefs.SidebarWidth){$sideWidth=[int]$prefs.SidebarWidth;if($sideWidth -ge $split.Panel1MinSize -and $sideWidth -le 620){$split.SplitterDistance=$sideWidth}}}catch{}
  if(-not $themeBox.SelectedItem){$themeBox.SelectedIndex=0}
  Load-EnabledPlugins
