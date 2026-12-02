@@ -15,3 +15,4 @@ dimobox-ollama-*-artifact/
 DimoboxOllamaAndroid/local.properties
 DimoboxOllamaAndroid/dimobox-release.keystore
 DimoboxOllamaAndroid/keystore-password.txt
+*.aab
