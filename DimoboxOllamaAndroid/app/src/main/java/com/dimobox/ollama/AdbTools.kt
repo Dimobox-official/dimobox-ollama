@@ -239,6 +239,65 @@ object AdbTools {
         }
     }
 
+    /** Выполняет shell-команду и возвращает сырой бинарный вывод (для screencap). */
+    fun shellBytes(host: String, port: Int, command: String, timeoutSec: Int = 60): ByteArray? {
+        val conn = try {
+            connect(host, port)
+        } catch (_: Exception) {
+            return null
+        }
+        try {
+            val localId = 1
+            conn.send(A_OPEN, localId, 0, ("shell:$command\u0000").toByteArray())
+            val out = java.io.ByteArrayOutputStream()
+            var remoteId = -1
+            val deadline = System.currentTimeMillis() + timeoutSec * 1000L
+            while (System.currentTimeMillis() < deadline) {
+                val (cmd, args, payload) = try {
+                    conn.readMessage()
+                } catch (e: SocketTimeoutException) {
+                    break
+                }
+                when (cmd) {
+                    A_WRTE -> {
+                        remoteId = args[0]
+                        out.write(payload)
+                        conn.send(A_OKAY, localId, remoteId, ByteArray(0))
+                    }
+                    A_CLSE -> {
+                        conn.send(A_CLSE, localId, if (remoteId >= 0) remoteId else args[0], ByteArray(0))
+                        return out.toByteArray()
+                    }
+                    else -> {}
+                }
+            }
+            val partial = out.toByteArray()
+            return if (partial.isEmpty()) null else partial
+        } catch (_: Exception) {
+            return null
+        } finally {
+            conn.close()
+        }
+    }
+
+    /** Скриншот экрана удалённого устройства → PNG-файл на этом телефоне. */
+    fun screenshot(host: String, port: Int): String {
+        val ctx = appContext ?: return "ADB не инициализирован."
+        val bytes = shellBytes(host, port, "screencap -p", 60)
+        if (bytes == null || bytes.size < 100 ||
+            bytes[0] != 0x89.toByte() || bytes[1] != 0x50.toByte()
+        ) {
+            return "ADB: не удалось снять скриншот с $host:$port. " +
+                "Проверь подключение и подтверди «Разрешить отладку?» на устройстве."
+        }
+        val dir = File(ctx.filesDir, "shots").apply { mkdirs() }
+        val file = File(dir, "shot-${System.currentTimeMillis()}.png")
+        file.writeBytes(bytes)
+        return "SHOT:${file.absolutePath}\nСкриншот экрана $host сохранён (${bytes.size / 1024} КБ). " +
+            "Он показан тебе как изображение, если у модели есть зрение: оцени цвета, верстку, обрезанный текст и недочёты, " +
+            "затем исправь код и пересобери APK. Пользователь видит скриншот в чате."
+    }
+
     /** Установка APK по Wi-Fi. Старые APK ставятся с обходом блокировки targetSdk. */
     fun installApk(host: String, port: Int, apkPath: String): String {
         val file = File(apkPath)
@@ -273,6 +332,7 @@ object AdbTools {
                 if (path.isEmpty()) return "Нужен параметр path (путь к APK на этом телефоне)."
                 installApk(host, port, path)
             }
+            "adb_screenshot" -> screenshot(host, port)
             else -> "Неизвестный инструмент: $name"
         }
     }

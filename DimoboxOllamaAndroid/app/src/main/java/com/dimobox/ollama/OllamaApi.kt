@@ -95,6 +95,9 @@ object OllamaApi {
             JSONObject().put("host", JSONObject().put("type", "string").put("description", "IP of the target device"))
                 .put("path", JSONObject().put("type", "string").put("description", "Path to the APK on this phone (workspace path allowed)"))
                 .put("port", JSONObject().put("type", "integer").put("description", "Optional, default 5555")), "host"))
+        .put(tool("adb_screenshot", "Capture a COLOR screenshot of ANOTHER Android device screen over Wi-Fi ADB and save it as a PNG on this phone. The image is shown to you (vision models): review colors, layout, clipped text and UI flaws, then fix the code, rebuild the APK, reinstall with adb_install and re-test — a full develop-test loop.",
+            JSONObject().put("host", JSONObject().put("type", "string").put("description", "IP of the target device"))
+                .put("port", JSONObject().put("type", "integer").put("description", "Optional, default 5555")), "host"))
         .put(tool("browser_open", "Open a page in the built-in browser on the phone screen and read its text.",
             JSONObject().put("url", JSONObject().put("type", "string").put("description", "Public URL")), "url"))
         .put(tool("browser_read", "Read the text of the current page in the built-in browser.",
@@ -206,6 +209,19 @@ object OllamaApi {
                     "Ошибка инструмента: ${e.message}"
                 }
                 messages.put(JSONObject().put("role", "tool").put("name", name).put("content", result))
+                // Скриншот с устройства — изображением для vision-модели.
+                if (name == "adb_screenshot" && result.startsWith("SHOT:") && hasVision(base, model)) {
+                    val shotPath = result.lineSequence().firstOrNull()
+                        ?.removePrefix("SHOT:")?.trim().orEmpty()
+                    if (java.io.File(shotPath).isFile) {
+                        try {
+                            val encoded = JSONArray().put(Attachments.imageToBase64(shotPath))
+                            messages.put(JSONObject().put("role", "user")
+                                .put("content", "Скриншот экрана устройства — оцени цвета, верстку и недочёты:")
+                                .put("images", encoded))
+                        } catch (_: Exception) {}
+                    }
+                }
                 // Кадры из видео — отдельным сообщением с изображениями для vision-моделей.
                 if (name == "video_frames" && result.contains("FRAME:") && hasVision(base, model)) {
                     val frames = Regex("(?m)^FRAME:(.+)$").findAll(result)
