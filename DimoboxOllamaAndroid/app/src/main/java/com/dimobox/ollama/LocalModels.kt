@@ -13,26 +13,29 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Локальные GGUF-модели: скачивание, хранение, сборка ChatML-промпта. */
 object LocalModels {
 
-    data class ModelInfo(val title: String, val fileName: String, val url: String, val sizeMb: Int)
+    data class ModelInfo(val title: String, val fileName: String, val url: String, val sizeMb: Int, val desc: String = "")
 
     val AVAILABLE = listOf(
         ModelInfo(
             "Qwen2.5 0.5B Instruct (быстрая, ~0,4 ГБ)",
             "qwen2.5-0.5b-instruct-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
-            400
+            400,
+            "Самая быстрая. Агент с инструментами: базовый. Текст: да. Зрение: нет."
         ),
         ModelInfo(
             "Qwen2.5 1.5B Instruct (умнее, ~1 ГБ)",
             "qwen2.5-1.5b-instruct-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            1000
+            1000,
+            "Баланс скорости и ума. Агент: средний (файлы, браузер). Зрение: нет."
         ),
         ModelInfo(
             "DeepSeek R1 Distill 1.5B (рассуждающая, ~1,1 ГБ)",
             "deepseek-r1-distill-qwen-1.5b-q4_k_m.gguf",
             "https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf",
-            1100
+            1100,
+            "Математика и логика шагами. Агент: слабый (рассуждает вместо действий). Зрение: нет."
         )
     )
 
@@ -107,7 +110,8 @@ object LocalModels {
                         o.getString("title"),
                         o.getString("file"),
                         o.getString("url"),
-                        o.optInt("size_mb", 0)
+                        o.optInt("size_mb", 0),
+                        o.optString("desc")
                     )
                 )
             }
@@ -198,7 +202,12 @@ object LocalModels {
         "- phone_key(key: back|home|recents) — системная кнопка;\n" +
         "- phone_app(query: string) — открыть приложение по названию.\n" +
         "- adb_exec(host: string, command: string, port: number = 5555) — выполнить shell-команду на ДРУГОМ Android-устройстве по Wi-Fi ADB (на целевом включён adb tcpip 5555; при первом подключении там нужно подтвердить «Разрешить отладку?»);\n" +
-        "- adb_install(host: string, path: string, port: number = 5555) — установить APK с этого телефона на другое устройство по Wi-Fi ADB. Старые APK ставятся с обходом блокировки targetSdk (--bypass-low-target-sdk-block).\n"
+        "- adb_install(host: string, path: string, port: number = 5555) — установить APK с этого телефона на другое устройство по Wi-Fi ADB. Старые APK ставятся с обходом блокировки targetSdk (--bypass-low-target-sdk-block).\n" +
+        "- draw(svg: string, title: string) — сохранить чертёж/диаграмму/график функции/геометрическую фигуру как SVG-файл (полный SVG-код). Для точных графиков можно делать PNG через Python/matplotlib в Termux (shell_exec);\n" +
+        "- video_frames(path: string, frames: number = 6) — разобрать видео на кадры (ffmpeg в Termux). Кадры приходят тебе как изображения, если у модели есть зрение;\n" +
+        "- transcribe_audio(path: string, language: string = \"ru\") — расшифровать речь из аудио/видео в текст через whisper в Termux (офлайн после установки).\n" +
+        "Формулы пиши в LaTeX и оборачивай в \$...\$ (в строке) или \$\$...\$\$ (отдельной строкой): чат сам красиво показывает дроби (\\frac), корни (\\sqrt), степени и индексы (^{} и _{}), греческие буквы, векторы (\\vec), интегралы и тригонометрию.\n" +
+        "ЗОЛОТОЕ ПРАВИЛО: когда создаёшь любой файл (картинку, чертёж, документ, архив) — всегда пиши его полный путь отдельной строкой в ответе: чат превратит путь в миниатюру изображения или карточку файла с меню (открыть, отправить, поделиться).\n"
 
     private const val TOOLS_PROMPT_TAIL = "Пример:\n" +
         "Пользователь: создай файл hello.txt с текстом привет\n" +
@@ -228,7 +237,8 @@ object LocalModels {
         "fs_list", "fs_read", "fs_write", "fs_append", "fs_delete", "fs_move", "fs_export",
         "shell_exec",
         "phone_screen", "phone_tap", "phone_swipe", "phone_type", "phone_key", "phone_app",
-        "adb_exec", "adb_install"
+        "adb_exec", "adb_install",
+        "draw", "video_frames", "transcribe_audio"
     )
 
     private fun parseCallJson(raw: String): Pair<String, JSONObject>? {

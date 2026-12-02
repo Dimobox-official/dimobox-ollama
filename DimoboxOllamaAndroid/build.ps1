@@ -12,5 +12,5 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Сборка не удалась (код $LASTEXITCODE)" }
 } finally { Pop-Location }
 
-Copy-Item "$dst\app\build\outputs\apk\release\app-release.apk" "$src\DimoboxOllamaAndroid-1.6.apk" -Force
-Write-Host "Готово: $src\DimoboxOllamaAndroid-1.6.apk"
+Copy-Item "$dst\app\build\outputs\apk\release\app-release.apk" "$src\DimoboxOllamaAndroid-1.7.apk" -Force
+Write-Host "Готово: $src\DimoboxOllamaAndroid-1.7.apk"

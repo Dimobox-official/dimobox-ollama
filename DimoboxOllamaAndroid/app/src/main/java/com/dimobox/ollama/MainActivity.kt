@@ -219,6 +219,7 @@ class MainActivity : AppCompatActivity() {
         FileTools.onPluginWritten = { file -> ui.post { askEnablePlugin(file) } }
         PluginTools.init(this)
         ShellTools.init(this)
+        MediaTools.init(this)
         AdbTools.init(this)
         AgentBrowser.init(this, findViewById(R.id.agentBrowser))
 
@@ -548,7 +549,7 @@ class MainActivity : AppCompatActivity() {
         val models = LocalModels.allLocal(this)
         val items = (models.map { info ->
             val mark = if (java.io.File(LocalModels.modelsDir(this), info.fileName).exists()) " ✓" else ""
-            info.title + mark
+            if (info.desc.isNotBlank()) info.title + mark + "\n" + info.desc else info.title + mark
         } + getString(R.string.local_import)).toTypedArray()
         AlertDialog.Builder(this)
             .setTitle(R.string.local_download)
@@ -605,8 +606,10 @@ class MainActivity : AppCompatActivity() {
                 if (entries.isEmpty()) {
                     statusText.text = getString(R.string.store_empty)
                 }
-                val items = (entries.map { it.title + " (~" + it.sizeMb + " МБ)" } +
-                    getString(R.string.store_custom_url)).toTypedArray()
+                val items = (entries.map {
+                    it.title + " (~" + it.sizeMb + " МБ)" +
+                        (if (it.desc.isNotBlank()) "\n" + it.desc else "")
+                } + getString(R.string.store_custom_url)).toTypedArray()
                 AlertDialog.Builder(this)
                     .setTitle(R.string.store_title)
                     .setItems(items) { _, which ->
@@ -994,23 +997,192 @@ class MainActivity : AppCompatActivity() {
         val bubble = row.findViewById<LinearLayout>(R.id.bubble)
         val view = row.findViewById<TextView>(R.id.messageText)
         val imageView = row.findViewById<ImageView>(R.id.messageImage)
-        view.text = text
+        view.tag = text // исходный текст для меню и медиа
+        view.text = if (isUser) text else MediaTools.mathToUnicode(text)
         bubble.setBackgroundResource(if (isUser) R.drawable.bg_bubble_user else R.drawable.bg_bubble_assistant)
         row.gravity = if (isUser) Gravity.END else Gravity.START
         if (imagePath != null && java.io.File(imagePath).exists()) {
             val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
             imageView.setImageBitmap(BitmapFactory.decodeFile(imagePath, opts))
             imageView.visibility = View.VISIBLE
+            imageView.setOnClickListener { openFile(imagePath) }
         }
+        attachMedia(row, bubble, view, text)
         view.setOnLongClickListener {
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("message", view.text))
-            Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
+            showMessageMenu(view)
             true
         }
         chatContainer.addView(row)
         scrollDown()
         return view
+    }
+
+    /** Миниатюры изображений и карточки файлов по путям из текста сообщения. */
+    private fun attachMedia(row: LinearLayout, bubble: LinearLayout, view: TextView, rawText: String) {
+        val (images, files) = MediaTools.findMedia(rawText)
+        val imageView = row.findViewById<ImageView>(R.id.messageImage)
+        var firstImage = imageView.visibility != View.VISIBLE
+        for (path in images) {
+            val f = java.io.File(path)
+            if (!f.isFile) continue
+            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+            val bmp = BitmapFactory.decodeFile(path, opts) ?: continue
+            if (firstImage) {
+                imageView.setImageBitmap(bmp)
+                imageView.visibility = View.VISIBLE
+                imageView.setOnClickListener { openFile(path) }
+                firstImage = false
+            } else {
+                val iv = ImageView(this)
+                val width = (220 * resources.displayMetrics.density).toInt()
+                iv.layoutParams = LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.WRAP_CONTENT)
+                iv.adjustViewBounds = true
+                iv.setImageBitmap(bmp)
+                iv.setOnClickListener { openFile(path) }
+                bubble.addView(iv, 0)
+            }
+        }
+        for (path in files) {
+            val f = java.io.File(path)
+            if (!f.isFile) continue
+            val sizeKb = f.length() / 1024
+            val sizeText = if (sizeKb >= 1024) String.format("%.1f МБ", sizeKb / 1024f) else "$sizeKb КБ"
+            val card = TextView(this)
+            card.text = "📄 ${f.name} · $sizeText"
+            card.setBackgroundResource(R.drawable.bg_file_card)
+            card.setTextColor(ContextCompat.getColor(this, R.color.dimobox_text))
+            card.setPadding(28, 20, 28, 20)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.topMargin = 10
+            lp.marginStart = 12
+            card.layoutParams = lp
+            card.setOnClickListener { openFile(path) }
+            bubble.addView(card)
+        }
+    }
+
+    /** Дорисовывает медиа в пузырь ассистента после завершения потоковой генерации. */
+    private fun finalizeAssistantMedia(view: TextView?) {
+        if (view == null) return
+        val raw = (view.tag as? String) ?: return
+        val row = view.parent?.parent as? LinearLayout ?: return
+        val bubble = view.parent as? LinearLayout ?: return
+        attachMedia(row, bubble, view, raw)
+    }
+
+    private fun copyText(text: String) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("message", text))
+        Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun contentUri(path: String): android.net.Uri =
+        androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", java.io.File(path))
+
+    private fun mimeOf(path: String): String {
+        val ext = java.io.File(path).extension.lowercase()
+        return android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+    }
+
+    private fun openFile(path: String) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri(path), mimeOf(path))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.no_app_to_open, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun shareFile(path: String) {
+        try {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeOf(path)
+                putExtra(Intent.EXTRA_STREAM, contentUri(path))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, java.io.File(path).name))
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.no_app_to_open, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun saveToDownloads(path: String) {
+        try {
+            val src = java.io.File(path)
+            val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                ?: java.io.File(filesDir, "downloads").apply { mkdirs() }
+            dir.mkdirs()
+            val target = java.io.File(dir, src.name)
+            src.copyTo(target, overwrite = true)
+            Toast.makeText(this, getString(R.string.file_saved, target.absolutePath), Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Долгое нажатие на сообщение: копировать/спросить + действия с файлами. */
+    private fun showMessageMenu(anchor: TextView) {
+        val raw = (anchor.tag as? String) ?: anchor.text.toString()
+        val popup = android.widget.PopupMenu(this, anchor)
+        popup.menu.add(0, 1, 0, R.string.menu_copy_text)
+        popup.menu.add(0, 2, 1, R.string.menu_ask_model)
+        val (images, files) = MediaTools.findMedia(raw)
+        val fileActions = HashMap<Int, Pair<String, Int>>()
+        var nextId = 10
+        for (path in images + files) {
+            val name = java.io.File(path).name
+            val sub = popup.menu.addSubMenu(0, 0, 2, "📄 $name")
+            val actions = listOf(
+                R.string.file_open, R.string.file_send, R.string.file_ask,
+                R.string.file_copy_path, R.string.file_share, R.string.file_save_downloads
+            )
+            actions.forEachIndexed { idx, titleRes ->
+                sub.add(0, nextId, 0, titleRes)
+                fileActions[nextId] = path to (idx + 1)
+                nextId++
+            }
+        }
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> { copyText(raw); true }
+                2 -> {
+                    val quoted = raw.lines().joinToString("\n") { "> $it" }
+                    inputText.setText(getString(R.string.menu_ask_prefix) + "\n" + quoted + "\n")
+                    inputText.setSelection(inputText.text.length)
+                    inputText.requestFocus()
+                    true
+                }
+                else -> {
+                    val action = fileActions[item.itemId]
+                    if (action != null) {
+                        val (path, kind) = action
+                        when (kind) {
+                            1 -> openFile(path)
+                            2 -> {
+                                if (!pendingAttachments.contains(path)) pendingAttachments.add(path)
+                                refreshAttachmentsRow()
+                                inputText.requestFocus()
+                            }
+                            3 -> {
+                                if (!pendingAttachments.contains(path)) pendingAttachments.add(path)
+                                refreshAttachmentsRow()
+                                inputText.setText(getString(R.string.file_ask_prefix))
+                                inputText.setSelection(inputText.text.length)
+                            }
+                            4 -> copyText(path)
+                            5 -> shareFile(path)
+                            6 -> saveToDownloads(path)
+                        }
+                        true
+                    } else false
+                }
+            }
+        }
+        popup.show()
     }
 
     private fun scrollDown() {
@@ -1081,7 +1253,7 @@ class MainActivity : AppCompatActivity() {
                         override fun onToken(piece: String): Boolean {
                             roundBuffer.append(piece)
                             assistantBuffer.append(piece)
-                            val display = LocalModels.stripToolMarkup(roundBuffer.toString())
+                            val display = MediaTools.mathToUnicode(LocalModels.stripToolMarkup(roundBuffer.toString()))
                             ui.post {
                                 assistantView?.text = display
                                 scrollDown()
@@ -1121,6 +1293,7 @@ class MainActivity : AppCompatActivity() {
             ui.post {
                 busy = false
                 sendButton.text = getString(R.string.send)
+                val lastView = assistantView
                 assistantView = null
                 when {
                     cancelled.get() -> statusText.text = getString(R.string.stopped)
@@ -1129,6 +1302,12 @@ class MainActivity : AppCompatActivity() {
                         if (assistantBuffer.isEmpty()) addBubble("Ошибка: $error", isUser = false)
                     }
                     else -> {
+                        lastView?.let { v ->
+                            val full = LocalModels.stripToolMarkup(assistantBuffer.toString())
+                            v.tag = full
+                            v.text = MediaTools.mathToUnicode(full)
+                            finalizeAssistantMedia(v)
+                        }
                         store.save()
                         refreshModeUi()
                     }
@@ -1207,7 +1386,7 @@ class MainActivity : AppCompatActivity() {
                     onDelta = { delta ->
                         assistantBuffer.append(delta)
                         ui.post {
-                            assistantView?.text = assistantBuffer.toString()
+                            assistantView?.text = MediaTools.mathToUnicode(assistantBuffer.toString())
                             scrollDown()
                         }
                     },
@@ -1221,6 +1400,7 @@ class MainActivity : AppCompatActivity() {
             ui.post {
                 busy = false
                 sendButton.text = getString(R.string.send)
+                val lastView = assistantView
                 assistantView = null
                 when {
                     cancelled.get() -> statusText.text = getString(R.string.stopped)
@@ -1229,6 +1409,11 @@ class MainActivity : AppCompatActivity() {
                         if (answer.isEmpty()) addBubble("Ошибка: $error", isUser = false)
                     }
                     else -> {
+                        lastView?.let { v ->
+                            v.tag = answer
+                            v.text = MediaTools.mathToUnicode(answer)
+                            finalizeAssistantMedia(v)
+                        }
                         session.messages.put(JSONObject().put("role", "assistant").put("content", answer))
                         store.save()
                         statusText.text = getString(R.string.empty_chat)

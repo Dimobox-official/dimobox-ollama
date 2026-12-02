@@ -106,4 +106,16 @@
     <string name="adb_working">ADB: working…</string>
     <string name="adb_done">ADB: done</string>
     <string name="adb_instructions">How to pair devices:\n\nMethod 1 — no PC (Android 11+), via Termux:\n1) On the target device: Settings → Developer options → enable "Wireless debugging".\n2) Open it → "Pair device with pairing code": you will see IP, port and a 6-digit code (a notification arrives — you can type the code right into it and press Enter).\n3) In Dimobox open the Terminal (Termux mode) and run:\n   pkg install android-tools\n   adb pair IP:PORT\n   — enter the code from the notification and press Enter.\n4) Then: adb connect IP:PORT (port from the main "Wireless debugging" screen).\n5) Done: adb -s IP:PORT shell … and adb -s IP:PORT install app.apk — the agent can do this itself.\n\nMethod 2 — built-in client (classic tcpip):\n1) Enable network ADB on the target once: "adb tcpip 5555" from a PC, on a rooted device, or in an emulator (already on).\n2) Enter the IP above — commands and APK installs (including old APKs on new Android) work immediately.\n3) On first connect, confirm "Allow debugging?" on the target (tick "Always").</string>
+    <string name="menu_copy_text">Copy text</string>
+    <string name="menu_ask_model">Ask the model</string>
+    <string name="menu_ask_prefix">Explain this fragment:</string>
+    <string name="file_open">Open</string>
+    <string name="file_send">Send to chat</string>
+    <string name="file_ask">Ask about file</string>
+    <string name="file_copy_path">Copy path</string>
+    <string name="file_share">Share</string>
+    <string name="file_save_downloads">Save to Downloads</string>
+    <string name="file_ask_prefix">Tell me what is in this file: </string>
+    <string name="file_saved">Saved: %1$s</string>
+    <string name="no_app_to_open">No app can open this file</string>
 </resources>

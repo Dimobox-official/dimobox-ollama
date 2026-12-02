@@ -106,4 +106,16 @@
     <string name="adb_working">ADB: выполняю…</string>
     <string name="adb_done">ADB: готово</string>
     <string name="adb_instructions">Как связать устройства:\n\nСпособ 1 — без ПК (Android 11+), через Termux:\n1) На целевом устройстве: Настройки → Для разработчиков → включите «Беспроводная отладка».\n2) Откройте её → «Подключить устройство по коду сопряжения»: появятся IP, порт и 6-значный код (придёт уведомление — код можно ввести прямо в нём и нажать «Ввод»).\n3) В Dimobox откройте Терминал (Termux-режим) и выполните:\n   pkg install android-tools\n   adb pair IP:ПОРТ\n   — введите код из уведомления и нажмите Enter.\n4) Затем: adb connect IP:ПОРТ (порт с главного экрана «Беспроводная отладка»).\n5) Готово: adb -s IP:ПОРТ shell … и adb -s IP:ПОРТ install app.apk — агент умеет это сам.\n\nСпособ 2 — встроенный клиент (классический tcpip):\n1) На целевом устройстве один раз включите ADB по сети: с ПК «adb tcpip 5555», на root-устройстве или в эмуляторе (уже включено).\n2) Введите IP выше — команды и установка APK (в т.ч. старых на новый Android) работают сразу.\n3) При первом подключении на целевом устройстве подтвердите «Разрешить отладку?» (галочка «Всегда»).</string>
+    <string name="menu_copy_text">Копировать текст</string>
+    <string name="menu_ask_model">Спросить у модели</string>
+    <string name="menu_ask_prefix">Объясни этот фрагмент:</string>
+    <string name="file_open">Открыть</string>
+    <string name="file_send">Отправить в чат</string>
+    <string name="file_ask">Спросить про файл</string>
+    <string name="file_copy_path">Копировать путь</string>
+    <string name="file_share">Поделиться</string>
+    <string name="file_save_downloads">Сохранить в Загрузки</string>
+    <string name="file_ask_prefix">Расскажи, что в этом файле: </string>
+    <string name="file_saved">Сохранено: %1$s</string>
+    <string name="no_app_to_open">Нет приложения для открытия этого файла</string>
 </resources>

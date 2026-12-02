@@ -20,6 +20,7 @@ object WebTools {
         name == "web_search" -> webSearch(args.optString("query"))
         name == "open_webpage" -> openWebpage(args.optString("url"))
         name == "download_file" -> downloadFile(args.optString("url"), args.optString("filename"))
+        name == "draw" || name == "video_frames" || name == "transcribe_audio" -> MediaTools.execute(name, args)
         name.startsWith("fs_") -> FileTools.execute(name, args)
         name.startsWith("browser_") -> AgentBrowser.execute(name, args)
         name.startsWith("phone_") -> PhoneAgentService.execute(name, args)

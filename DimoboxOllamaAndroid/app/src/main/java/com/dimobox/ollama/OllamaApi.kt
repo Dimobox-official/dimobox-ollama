@@ -124,6 +124,15 @@ object OllamaApi {
             JSONObject().put("key", JSONObject().put("type", "string").put("description", "back|home|recents|notifications|lock")), "key"))
         .put(tool("phone_app", "Open an installed app by its name or package.",
             JSONObject().put("query", JSONObject().put("type", "string").put("description", "App name or package")), "query"))
+        .put(tool("draw", "Save a vector drawing as an SVG file on the phone and return its path. Use for diagrams, schemes, graphs of functions (parabola, hyperbola, sine), tables, geometric figures with labels and degrees. Pass complete standalone SVG markup. Always repeat the returned full file path in your reply so the chat displays it.",
+            JSONObject().put("svg", JSONObject().put("type", "string").put("description", "Complete SVG document starting with <svg"))
+                .put("title", JSONObject().put("type", "string").put("description", "Short file title")), "svg"))
+        .put(tool("video_frames", "Extract evenly spaced frames from a video file (mp4, mkv, avi, mov) plus its audio track using ffmpeg in Termux. The frames are then shown to you as images (vision models). Use transcribe_audio on the returned AUDIO path for speech, then combine both.",
+            JSONObject().put("path", JSONObject().put("type", "string").put("description", "Full path to the video file"))
+                .put("frames", JSONObject().put("type", "integer").put("description", "How many frames to extract (1-16, default 6)")), "path"))
+        .put(tool("transcribe_audio", "Transcribe speech from an audio file to text offline via whisper in Termux (needs one-time setup).",
+            JSONObject().put("path", JSONObject().put("type", "string").put("description", "Full path to the audio file"))
+                .put("language", JSONObject().put("type", "string").put("description", "ru or en (default ru)")), "path"))
 
     private fun tool(name: String, description: String, properties: JSONObject, required: String): JSONObject {
         return JSONObject().put("type", "function").put("function", JSONObject()
@@ -131,6 +140,29 @@ object OllamaApi {
             .put("description", description)
             .put("parameters", JSONObject().put("type", "object").put("properties", properties)
                 .put("required", JSONArray().put(required))))
+    }
+
+    private val visionCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    /** Проверяет через /api/show, умеет ли модель видеть изображения. */
+    private fun hasVision(base: String, model: String): Boolean {
+        visionCache[model]?.let { return it }
+        val result = try {
+            val conn = open(base, "/api/show", "POST")
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8)
+                .use { it.write(JSONObject().put("model", model).toString()) }
+            val ok = conn.responseCode == 200 && run {
+                val caps = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                    .optJSONArray("capabilities") ?: JSONArray()
+                (0 until caps.length()).any { caps.optString(it) == "vision" }
+            }
+            conn.disconnect()
+            ok
+        } catch (_: Exception) {
+            false
+        }
+        visionCache[model] = result
+        return result
     }
 
     /**
@@ -174,6 +206,22 @@ object OllamaApi {
                     "Ошибка инструмента: ${e.message}"
                 }
                 messages.put(JSONObject().put("role", "tool").put("name", name).put("content", result))
+                // Кадры из видео — отдельным сообщением с изображениями для vision-моделей.
+                if (name == "video_frames" && result.contains("FRAME:") && hasVision(base, model)) {
+                    val frames = Regex("(?m)^FRAME:(.+)$").findAll(result)
+                        .map { it.groupValues[1].trim() }
+                        .filter { java.io.File(it).isFile }
+                        .take(12).toList()
+                    val encoded = JSONArray()
+                    frames.forEach { fp ->
+                        try { encoded.put(Attachments.imageToBase64(fp)) } catch (_: Exception) {}
+                    }
+                    if (encoded.length() > 0) {
+                        messages.put(JSONObject().put("role", "user")
+                            .put("content", "Кадры из видео в хронологическом порядке — опиши, что видишь на каждом:")
+                            .put("images", encoded))
+                    }
+                }
             }
         }
         return answer.toString()
