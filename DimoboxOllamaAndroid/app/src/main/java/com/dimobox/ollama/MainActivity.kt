@@ -476,7 +476,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** Диалог «Подключить плагин?» — появляется, когда агент создаёт файл plugins/*.json. */
+    /** Диалог «Подключить плагин?» — появляется, когда агент создаёт JSON-файл в папке плагинов. */
     private fun askEnablePlugin(file: java.io.File) {
         if (isFinishing || isDestroyed) return
         PluginTools.reload(this)
