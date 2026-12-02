@@ -293,55 +293,64 @@ $gitCheck.Text = 'Разрешить команды Git и GitHub в проек�
 $gitCheck.Location = New-Object System.Drawing.Point(16, 220)
 $gitCheck.Size = New-Object System.Drawing.Size(920, 30)
 $permissionsPage.Controls.Add($gitCheck)
+$desktopViewCheck=New-Object System.Windows.Forms.CheckBox
+$desktopViewCheck.Text='Разрешить отправлять снимок рабочего стола выбранной локальной модели'
+$desktopViewCheck.Location=New-Object System.Drawing.Point(16,255);$desktopViewCheck.Size=New-Object System.Drawing.Size(920,30);$permissionsPage.Controls.Add($desktopViewCheck)
+$desktopControlCheck=New-Object System.Windows.Forms.CheckBox
+$desktopControlCheck.Text='Разрешить ИИ перемещать мышь, нажимать ЛКМ/ПКМ и прокручивать колесо по координатам'
+$desktopControlCheck.Location=New-Object System.Drawing.Point(16,287);$desktopControlCheck.Size=New-Object System.Drawing.Size(920,30);$permissionsPage.Controls.Add($desktopControlCheck)
+$sandboxRunCheck=New-Object System.Windows.Forms.CheckBox
+$sandboxRunCheck.Text='Разрешить запуск команд в отдельной Windows Sandbox (сеть выключена; отдельная папка)'
+$sandboxRunCheck.Location=New-Object System.Drawing.Point(16,319);$sandboxRunCheck.Size=New-Object System.Drawing.Size(920,30);$permissionsPage.Controls.Add($sandboxRunCheck)
 $permissionNote = New-Object System.Windows.Forms.Label
-$permissionNote.Text = 'Настройки хранятся на этом ПК. Автоподтверждения выключены изначально. Программы и скрипты не запускаются сами и требуют отдельного подтверждения.'
-$permissionNote.Location = New-Object System.Drawing.Point(16, 257)
-$permissionNote.Size = New-Object System.Drawing.Size(920, 48)
+$permissionNote.Text = 'Снимки и управление мышью выключены изначально. Включай их только при необходимости. Запуск из песочницы доступен, если Windows Sandbox установлена; в гостевую систему передаётся только её отдельная рабочая папка.'
+$permissionNote.Location = New-Object System.Drawing.Point(16, 352)
+$permissionNote.Size = New-Object System.Drawing.Size(920, 52)
 $permissionsPage.Controls.Add($permissionNote)
 $autoApproveEditsCheck = New-Object System.Windows.Forms.CheckBox
 $autoApproveEditsCheck.Text = 'Автоподтверждать запись кода (кнопка «Применить код» остаётся)'
-$autoApproveEditsCheck.Location = New-Object System.Drawing.Point(16, 307)
+$autoApproveEditsCheck.Location = New-Object System.Drawing.Point(16, 413)
 $autoApproveEditsCheck.Size = New-Object System.Drawing.Size(920, 32)
 $permissionsPage.Controls.Add($autoApproveEditsCheck)
 $autoApproveCommitCheck = New-Object System.Windows.Forms.CheckBox
 $autoApproveCommitCheck.Text = 'Автоподтверждать Git commit (добавляет все изменения)'
-$autoApproveCommitCheck.Location = New-Object System.Drawing.Point(16, 341)
+$autoApproveCommitCheck.Location = New-Object System.Drawing.Point(16, 447)
 $autoApproveCommitCheck.Size = New-Object System.Drawing.Size(920, 32)
 $permissionsPage.Controls.Add($autoApproveCommitCheck)
 $autoApprovePushCheck = New-Object System.Windows.Forms.CheckBox
 $autoApprovePushCheck.Text = 'Автоподтверждать отправку Git push'
-$autoApprovePushCheck.Location = New-Object System.Drawing.Point(16, 375)
+$autoApprovePushCheck.Location = New-Object System.Drawing.Point(16, 481)
 $autoApprovePushCheck.Size = New-Object System.Drawing.Size(920, 32)
 $permissionsPage.Controls.Add($autoApprovePushCheck)
 $autoApprovePublishCheck = New-Object System.Windows.Forms.CheckBox
 $autoApprovePublishCheck.Text = 'Автоподтверждать создание репозитория GitHub'
-$autoApprovePublishCheck.Location = New-Object System.Drawing.Point(16, 409)
+$autoApprovePublishCheck.Location = New-Object System.Drawing.Point(16, 515)
 $autoApprovePublishCheck.Size = New-Object System.Drawing.Size(920, 32)
 $permissionsPage.Controls.Add($autoApprovePublishCheck)
 $autoApprovePluginCheck = New-Object System.Windows.Forms.CheckBox
 $autoApprovePluginCheck.Text = 'Автоподтверждать включение модов (код работает от твоей учётной записи)'
-$autoApprovePluginCheck.Location = New-Object System.Drawing.Point(16, 443)
+$autoApprovePluginCheck.Location = New-Object System.Drawing.Point(16, 549)
 $autoApprovePluginCheck.Size = New-Object System.Drawing.Size(920, 32)
 $permissionsPage.Controls.Add($autoApprovePluginCheck)
 $autoApproveDeleteCheck = New-Object System.Windows.Forms.CheckBox
 $autoApproveDeleteCheck.Text = 'Автоподтверждать удаление чатов, моделей и модов'
-$autoApproveDeleteCheck.Location = New-Object System.Drawing.Point(16, 477)
+$autoApproveDeleteCheck.Location = New-Object System.Drawing.Point(16, 583)
 $autoApproveDeleteCheck.Size = New-Object System.Drawing.Size(920, 32)
 $permissionsPage.Controls.Add($autoApproveDeleteCheck)
 $autoApproveDownloadsCheck = New-Object System.Windows.Forms.CheckBox
 $autoApproveDownloadsCheck.Text = 'Автосохранять обычные загрузки (программы всегда спрашивают)'
-$autoApproveDownloadsCheck.Location = New-Object System.Drawing.Point(16, 511)
+$autoApproveDownloadsCheck.Location = New-Object System.Drawing.Point(16, 617)
 $autoApproveDownloadsCheck.Size = New-Object System.Drawing.Size(920, 32)
 $permissionsPage.Controls.Add($autoApproveDownloadsCheck)
 $savePermissionsButton = New-Object System.Windows.Forms.Button
 $savePermissionsButton.Text = 'Сохранить разрешения'
-$savePermissionsButton.Location = New-Object System.Drawing.Point(16, 551)
+$savePermissionsButton.Location = New-Object System.Drawing.Point(16, 657)
 $savePermissionsButton.Size = New-Object System.Drawing.Size(270, 44)
 $savePermissionsButton.AutoSize = $false
 $permissionsPage.Controls.Add($savePermissionsButton)
 $permissionsStatus = New-Object System.Windows.Forms.Label
 $permissionsStatus.Text = ''
-$permissionsStatus.Location = New-Object System.Drawing.Point(16, 593)
+$permissionsStatus.Location = New-Object System.Drawing.Point(16, 704)
 $permissionsStatus.Size = New-Object System.Drawing.Size(920, 45)
 $permissionsPage.Controls.Add($permissionsStatus)
 
@@ -406,7 +415,7 @@ function Set-ManagerTheme([string]$Key){
  foreach($control in @($customTag,$folderText,$storeDetails)){$control.BackColor=$inputColor;$control.ForeColor=$fg}
  foreach($control in @($refreshButton,$openButton,$consoleButton,$deleteButton,$installButton,$browseFolderButton,$savePermissionsButton,$pluginCloneButton,$pluginInstallButton,$pluginToggleButton,$pluginAnalyzeButton,$pluginRemoveButton,$storeRefreshButton,$storeInstallButton,$storeSubmitButton)){$control.UseVisualStyleBackColor=$false;$control.FlatStyle='Flat';$control.FlatAppearance.BorderSize=1;$control.FlatAppearance.BorderColor=$muted;$control.FlatAppearance.MouseOverBackColor=[System.Drawing.Color]::FromArgb([math]::Min(255,$surface.R+14),[math]::Min(255,$surface.G+14),[math]::Min(255,$surface.B+14));$control.FlatAppearance.MouseDownBackColor=[System.Drawing.Color]::FromArgb([math]::Max(0,$surface.R-12),[math]::Max(0,$surface.G-12),[math]::Max(0,$surface.B-12));$control.Cursor=[System.Windows.Forms.Cursors]::Hand;$control.Font=New-Object System.Drawing.Font('Segoe UI Semibold',9);$control.BackColor=$surface;$control.ForeColor=$fg}
  foreach($control in @($openButton,$installButton,$savePermissionsButton,$storeInstallButton)){$control.BackColor=$accent;$control.ForeColor=[System.Drawing.Color]::White;$control.FlatAppearance.BorderSize=0;$control.FlatAppearance.MouseOverBackColor=[System.Drawing.Color]::FromArgb([math]::Min(255,$accent.R+20),[math]::Min(255,$accent.G+20),[math]::Min(255,$accent.B+20))}
- foreach($control in @($folderCheck,$internetCheck,$projectReadCheck,$projectEditCheck,$gitCheck,$autoApproveEditsCheck,$autoApproveCommitCheck,$autoApprovePushCheck,$autoApprovePublishCheck,$autoApprovePluginCheck,$autoApproveDeleteCheck,$autoApproveDownloadsCheck,$catalogLabel,$customLabel,$pluginNote,$permissionNote,$permissionsStatus,$pluginStatus,$installStatus,$authorLabel,$installedLabel,$storeHeading,$storeIntro,$storeSafety)){$control.ForeColor=$fg;$control.BackColor=$base}
+ foreach($control in @($folderCheck,$internetCheck,$projectReadCheck,$projectEditCheck,$gitCheck,$desktopViewCheck,$desktopControlCheck,$sandboxRunCheck,$autoApproveEditsCheck,$autoApproveCommitCheck,$autoApprovePushCheck,$autoApprovePublishCheck,$autoApprovePluginCheck,$autoApproveDeleteCheck,$autoApproveDownloadsCheck,$catalogLabel,$customLabel,$pluginNote,$permissionNote,$permissionsStatus,$pluginStatus,$installStatus,$authorLabel,$installedLabel,$storeHeading,$storeIntro,$storeSafety)){$control.ForeColor=$fg;$control.BackColor=$base}
  foreach($control in $form.Controls){if($control -is [System.Windows.Forms.LinkLabel]){$control.LinkColor=$accent;$control.ForeColor=$accent}}
  $installProgress.ForeColor=$accent
 }
@@ -434,7 +443,7 @@ function Refresh-PluginStore {
  $storeList.Items.Clear();$storeDetails.Clear();$storeInstallButton.Enabled=$false
  $pluginStorePage.UseWaitCursor=$true;[System.Windows.Forms.Application]::DoEvents()
  try{
-  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.23'; Accept='application/json' } -TimeoutSec 30
+  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.25'; Accept='application/json' } -TimeoutSec 30
   if([int]$catalog.schema_version -ne 1 -or -not ($catalog.PSObject.Properties.Name -contains 'entries')){throw 'Неподдерживаемый формат каталога.'}
   $script:PluginCatalog=@($catalog.entries|Where-Object {$_.owner_approved -eq $true -and $_.approved_by -eq 'Dimobox' -and $_.ai_reviewed -eq $true -and $_.reviewed_commit -eq $_.commit -and $_.commit -match '^[a-f0-9]{40}$' -and $_.archive_sha256 -match '^[a-fA-F0-9]{64}$' -and $_.owner -match '^[A-Za-z0-9_.-]+$' -and $_.repo -match '^[A-Za-z0-9_.-]+$' -and $_.source -eq ("https://github.com/"+$_.owner+"/"+$_.repo) -and $_.license -and $_.name -and $_.version -and $_.review_report -and $_.reviewed_at -and $_.ai_model})
   foreach($entry in $script:PluginCatalog){[void]$storeList.Items.Add([pscustomobject]@{Entry=$entry;Display="$($entry.name)  v$($entry.version)  |  $($entry.license)  |  одобрено Dimobox"})}
@@ -766,6 +775,9 @@ $savePermissionsButton.Add_Click({
         AllowProjectRead = [bool]$projectReadCheck.Checked
         AllowProjectEdit = [bool]$projectEditCheck.Checked
         AllowGit = [bool]$gitCheck.Checked
+        AllowDesktopView = [bool]$desktopViewCheck.Checked
+        AllowDesktopControl = [bool]$desktopControlCheck.Checked
+        AllowSandboxRun = [bool]$sandboxRunCheck.Checked
         AutoApproveProjectEdits = [bool]$autoApproveEditsCheck.Checked
         AutoApproveGitCommit = [bool]$autoApproveCommitCheck.Checked
         AutoApproveGitPush = [bool]$autoApprovePushCheck.Checked
@@ -790,6 +802,9 @@ if (Test-Path -LiteralPath $script:SettingsPath) {
         $projectReadCheck.Checked = [bool]$settings.AllowProjectRead
         $projectEditCheck.Checked = [bool]$settings.AllowProjectEdit
         $gitCheck.Checked = [bool]$settings.AllowGit
+        $desktopViewCheck.Checked = [bool]$settings.AllowDesktopView
+        $desktopControlCheck.Checked = [bool]$settings.AllowDesktopControl
+        $sandboxRunCheck.Checked = [bool]$settings.AllowSandboxRun
         $autoApproveEditsCheck.Checked = [bool]$settings.AutoApproveProjectEdits
         $autoApproveCommitCheck.Checked = [bool]$settings.AutoApproveGitCommit
         $autoApprovePushCheck.Checked = [bool]$settings.AutoApproveGitPush
