@@ -1,0 +1,14 @@
+{
+  "name": "websearch",
+  "title": "Поиск (DuckDuckGo)",
+  "type": "http",
+  "method": "GET",
+  "url": "https://api.duckduckgo.com/?format=json&no_html=1&q={query}",
+  "description": "Instant answer and related topics for a search query via DuckDuckGo",
+  "args": [
+    {
+      "name": "query",
+      "description": "Search query"
+    }
+  ]
+}

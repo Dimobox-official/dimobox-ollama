@@ -1,0 +1,14 @@
+{
+  "name": "wikipedia",
+  "title": "Википедия (кратко)",
+  "type": "http",
+  "method": "GET",
+  "url": "https://ru.wikipedia.org/api/rest_v1/page/summary/{topic}",
+  "description": "Short summary of a Russian Wikipedia article",
+  "args": [
+    {
+      "name": "topic",
+      "description": "Article title, e.g. Квантовый_компьютер"
+    }
+  ]
+}

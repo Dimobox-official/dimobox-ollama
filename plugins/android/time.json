@@ -1,0 +1,14 @@
+{
+  "name": "time",
+  "title": "Мировое время",
+  "type": "http",
+  "method": "GET",
+  "url": "https://worldtimeapi.org/api/timezone/{zone}",
+  "description": "Current time in a timezone, e.g. Europe/Moscow, Asia/Tokyo",
+  "args": [
+    {
+      "name": "zone",
+      "description": "Timezone, e.g. Europe/Moscow"
+    }
+  ]
+}

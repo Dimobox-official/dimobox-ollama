@@ -1,0 +1,15 @@
+{
+  "name": "photo3d",
+  "title": "Фото → 3D (через ПК)",
+  "type": "http",
+  "method": "POST",
+  "url": "http://192.168.1.100:8321/generate",
+  "body": "{\"image_path\": \"{image_path}\"}",
+  "description": "Generate a 3D model (GLB) from a photo via the photo3d server running on your PC. Replace 192.168.1.100 with your PC IP. Phone and PC must be in the same network.",
+  "args": [
+    {
+      "name": "image_path",
+      "description": "Absolute path to the photo accessible from the PC"
+    }
+  ]
+}

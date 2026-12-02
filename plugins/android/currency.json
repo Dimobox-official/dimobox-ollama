@@ -1,0 +1,9 @@
+{
+  "name": "currency",
+  "title": "Курсы валют (ЦБ РФ)",
+  "type": "http",
+  "method": "GET",
+  "url": "https://www.cbr-xml-daily.ru/daily_json.js",
+  "description": "Official daily exchange rates of the Central Bank of Russia (USD, EUR, CNY and more)",
+  "args": []
+}

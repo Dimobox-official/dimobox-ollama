@@ -1,0 +1,14 @@
+{
+  "name": "weather",
+  "title": "Погода (wttr.in)",
+  "type": "http",
+  "method": "GET",
+  "url": "https://wttr.in/{city}?format=j1&lang=ru",
+  "description": "Current weather and forecast for a city. City name in English works best.",
+  "args": [
+    {
+      "name": "city",
+      "description": "City name, e.g. Moscow"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "translate",
+  "title": "Переводчик (MyMemory)",
+  "type": "http",
+  "method": "GET",
+  "url": "https://api.mymemory.translated.net/get?q={text}&langpair={from}|{to}",
+  "description": "Translate text between languages, e.g. from=en to=ru",
+  "args": [
+    {
+      "name": "text",
+      "description": "Text to translate"
+    },
+    {
+      "name": "from",
+      "description": "Source language code, e.g. en"
+    },
+    {
+      "name": "to",
+      "description": "Target language code, e.g. ru"
+    }
+  ]
+}
