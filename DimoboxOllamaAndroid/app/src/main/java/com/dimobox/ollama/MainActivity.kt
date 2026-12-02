@@ -157,6 +157,7 @@ class MainActivity : AppCompatActivity() {
 
         WebTools.downloadDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
         FileTools.init(this)
+        PluginTools.init(this)
         AgentBrowser.init(this, findViewById(R.id.agentBrowser))
 
         store = SessionStore(this)
@@ -280,12 +281,18 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         }
+        val pluginsButton = Button(this).apply {
+            val active = PluginTools.all().count { PluginTools.isEnabled(it.name) }
+            text = getString(R.string.plugins_button) + " (" + active + "/" + PluginTools.all().size + ")"
+            setOnClickListener { showPluginsDialog() }
+        }
         layout.addView(input)
         layout.addView(localCheck)
         layout.addView(localInfo)
         layout.addView(downloadButton)
         layout.addView(autopilotInfo)
         layout.addView(autopilotButton)
+        layout.addView(pluginsButton)
         AlertDialog.Builder(this)
             .setTitle(R.string.server_url)
             .setMessage(R.string.server_help)
@@ -299,6 +306,38 @@ class MainActivity : AppCompatActivity() {
             }
             .setNeutralButton(R.string.download_vision) { _, _ -> showVisionModelChoices() }
             .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showPluginsDialog() {
+        PluginTools.reload(this)
+        val plugins = PluginTools.all()
+        if (plugins.isEmpty()) {
+            statusText.text = getString(R.string.plugins_empty)
+            return
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 0)
+        }
+        val checks = plugins.map { plugin ->
+            android.widget.CheckBox(this).apply {
+                text = plugin.title + "  ·  " + plugin.type
+                isChecked = PluginTools.isEnabled(plugin.name)
+                setOnCheckedChangeListener { _, checked -> PluginTools.setEnabled(plugin.name, checked) }
+            }
+        }
+        checks.forEach { layout.addView(it) }
+        layout.addView(TextView(this).apply {
+            text = getString(R.string.plugins_help) + "\n" + PluginTools.pluginsDir(this@MainActivity).absolutePath
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.dimobox_muted))
+            textSize = 12f
+            setPadding(0, 16, 0, 0)
+        })
+        AlertDialog.Builder(this)
+            .setTitle(R.string.plugins_title)
+            .setView(layout)
+            .setPositiveButton(R.string.save, null)
             .show()
     }
 

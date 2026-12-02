@@ -51,4 +51,8 @@
     <string name="autopilot_button">Автопилот телефона…</string>
     <string name="autopilot_on">✓ Автопилот включён: агент может управлять экраном</string>
     <string name="autopilot_off">Автопилот выключен. Включите службу Dimobox в настройках специальных возможностей — агент сможет сам нажимать и вводить на экране.</string>
+    <string name="plugins_button">Плагины…</string>
+    <string name="plugins_title">Плагины</string>
+    <string name="plugins_empty">Плагинов нет. Положите .json-файл плагина в папку плагинов приложения.</string>
+    <string name="plugins_help">Свои плагины — .json-файлы в папке (можно добавить любым файловым менеджером):</string>
 </resources>

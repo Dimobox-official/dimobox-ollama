@@ -142,8 +142,9 @@ object LocalModels {
         "- phone_swipe(x1: number, y1: number, x2: number, y2: number) — свайп по экрану;\n" +
         "- phone_type(text: string) — ввести текст в активное поле;\n" +
         "- phone_key(key: back|home|recents) — системная кнопка;\n" +
-        "- phone_app(query: string) — открыть приложение по названию.\n" +
-        "Пример:\n" +
+        "- phone_app(query: string) — открыть приложение по названию.\n"
+
+    private const val TOOLS_PROMPT_TAIL = "Пример:\n" +
         "Пользователь: создай файл hello.txt с текстом привет\n" +
         "Ассистент: <tool_call>\n{\"name\": \"fs_write\", \"arguments\": {\"path\": \"hello.txt\", \"content\": \"привет\"}}\n</tool_call>\n" +
         "После блока tool_call не пиши ничего. Результат придёт следующим сообщением — тогда продолжи работу или ответь пользователю. Действуй самостоятельно до полного выполнения задачи."
@@ -160,7 +161,7 @@ object LocalModels {
         // 2) Терпимый разбор: маленькие модели часто шлют голый JSON без тегов.
         for (m in JSON_CANDIDATE_RE.findAll(text)) {
             val parsed = parseCallJson(m.value) ?: continue
-            if (KNOWN_TOOLS.contains(parsed.first)) return parsed
+            if (KNOWN_TOOLS.contains(parsed.first) || parsed.first.startsWith("plugin_")) return parsed
         }
         return null
     }
@@ -191,7 +192,12 @@ object LocalModels {
     fun buildChatMlPrompt(messages: JSONArray, maxMessages: Int = 12, toolsEnabled: Boolean = false): String {
         val sb = StringBuilder()
         sb.append("<|im_start|>system\nТы полезный ассистент. Отвечай на языке пользователя.")
-        if (toolsEnabled) sb.append(TOOLS_PROMPT)
+        if (toolsEnabled) {
+            sb.append(TOOLS_PROMPT)
+            sb.append(PluginTools.describeForLocalPrompt())
+            sb.append(TOOLS_PROMPT_TAIL)
+        }
+        sb.append(PluginTools.systemPromptAdditions())
         sb.append("<|im_end|>\n")
         val start = maxOf(0, messages.length() - maxMessages)
         for (i in start until messages.length()) {

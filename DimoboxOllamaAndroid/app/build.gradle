@@ -12,8 +12,8 @@ android {
         applicationId "com.dimobox.ollama"
         minSdk 24
         targetSdk 34
-        versionCode 4
-        versionName "1.3"
+        versionCode 5
+        versionName "1.4"
 
         ndk {
             abiFilters 'arm64-v8a', 'x86_64'
@@ -31,13 +31,26 @@ android {
         }
     }
 
+    signingConfigs {
+        release {
+            def ksFile = rootProject.file('dimobox-release.keystore')
+            def passFile = rootProject.file('keystore-password.txt')
+            if (ksFile.exists() && passFile.exists()) {
+                storeFile ksFile
+                storePassword passFile.text.trim()
+                keyAlias 'dimobox'
+                keyPassword passFile.text.trim()
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
             shrinkResources false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            // подписываем debug-ключом, чтобы APK ставился сразу
-            signingConfig signingConfigs.debug
+            // релизный ключ, если он есть рядом с проектом; иначе debug (ставится сразу)
+            signingConfig rootProject.file('dimobox-release.keystore').exists() ? signingConfigs.release : signingConfigs.debug
         }
     }
 
