@@ -127,7 +127,7 @@ object OllamaApi {
     ): String {
         val answer = StringBuilder()
         var round = 0
-        while (round < 6) {
+        while (round < 12) {
             round++
             if (cancelled.get()) break
             val toolCalls = JSONArray()

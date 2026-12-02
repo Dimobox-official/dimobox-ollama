@@ -103,7 +103,7 @@ class PhoneAgentService : AccessibilityService() {
     }
 
     private fun dumpNode(node: AccessibilityNodeInfo, sb: StringBuilder, depth: Int, count: IntArray) {
-        if (count[0] >= 200 || depth > 12) return
+        if (count[0] >= 500 || depth > 20) return
         val text = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
         val rect = Rect()
         node.getBoundsInScreen(rect)

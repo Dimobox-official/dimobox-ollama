@@ -55,4 +55,12 @@
     <string name="plugins_title">Плагины</string>
     <string name="plugins_empty">Плагинов нет. Положите .json-файл плагина в папку плагинов приложения.</string>
     <string name="plugins_help">Свои плагины — .json-файлы в папке (можно добавить любым файловым менеджером):</string>
+    <string name="advanced_button">Продвинутые…</string>
+    <string name="advanced_ctx">Контекст локальной модели, токенов (512–32768; больше = длиннее память, больше ОЗУ)</string>
+    <string name="advanced_rounds">Раундов агента на задачу (1–64)</string>
+    <string name="advanced_tokens">Максимум токенов в ответе (128–8192)</string>
+    <string name="large_file_title">Большой файл</string>
+    <string name="large_file_msg">Размер: %1$s.\n\nЧто важно знать:\n• В сообщение модели попадёт только первый ~1 МБ текста из файла — её контекст физически ограничен, всё остальное она не увидит.\n• Копия файла займёт %1$s в памяти телефона.\n• Чтение и обработка могут занять время и подтормаживать на слабом устройстве.\n\nПродолжить в любом случае?</string>
+    <string name="large_file_yes">Да, продолжить</string>
+    <string name="attachment_copying">Копирую файл…</string>
 </resources>

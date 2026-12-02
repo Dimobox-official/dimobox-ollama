@@ -59,10 +59,21 @@ object FileTools {
     private fun read(path: String): String {
         val file = resolve(path)
         if (!file.exists()) return "Файл не найден: $path"
-        if (file.length() > 1024 * 1024) return "Файл больше 1 МБ — чтение отклонено."
-        var text = file.readText()
-        if (text.length > 100_000) text = text.substring(0, 100_000) + "\n[Текст обрезан]"
-        return "--- $path ---\n$text"
+        val sb = StringBuilder()
+        file.bufferedReader().use { reader ->
+            val buf = CharArray(8192)
+            var total = 0
+            var n = reader.read(buf)
+            while (n >= 0 && total < 1_000_000) {
+                val take = minOf(n, 1_000_000 - total)
+                sb.append(buf, 0, take)
+                total += take
+                n = reader.read(buf)
+            }
+        }
+        val note = if (file.length() > 1_000_000)
+            "\n[Файл ${file.length() / 1048576} МБ — показан первый 1 МБ; попроси прочитать кусками через смещение, если нужно дальше]" else ""
+        return "--- $path ---\n$sb$note"
     }
 
     private fun write(path: String, content: String): String {

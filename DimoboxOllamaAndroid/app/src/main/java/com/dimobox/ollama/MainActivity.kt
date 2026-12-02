@@ -72,6 +72,15 @@ class MainActivity : AppCompatActivity() {
     private var localModelPath: String?
         get() = prefs.getString("local_model", null)
         set(value) = prefs.edit().putString("local_model", value).apply()
+    private var ctxSize: Int
+        get() = prefs.getInt("ctx_size", 2048)
+        set(value) = prefs.edit().putInt("ctx_size", value).apply()
+    private var agentRounds: Int
+        get() = prefs.getInt("agent_rounds", 8)
+        set(value) = prefs.edit().putInt("agent_rounds", value).apply()
+    private var maxTokens: Int
+        get() = prefs.getInt("max_tokens", 1024)
+        set(value) = prefs.edit().putInt("max_tokens", value).apply()
 
     private val prefs by lazy { getSharedPreferences("dimobox", Context.MODE_PRIVATE) }
     private var serverUrl: String
@@ -286,6 +295,10 @@ class MainActivity : AppCompatActivity() {
             text = getString(R.string.plugins_button) + " (" + active + "/" + PluginTools.all().size + ")"
             setOnClickListener { showPluginsDialog() }
         }
+        val advancedButton = Button(this).apply {
+            text = getString(R.string.advanced_button)
+            setOnClickListener { showAdvancedDialog() }
+        }
         layout.addView(input)
         layout.addView(localCheck)
         layout.addView(localInfo)
@@ -293,6 +306,7 @@ class MainActivity : AppCompatActivity() {
         layout.addView(autopilotInfo)
         layout.addView(autopilotButton)
         layout.addView(pluginsButton)
+        layout.addView(advancedButton)
         AlertDialog.Builder(this)
             .setTitle(R.string.server_url)
             .setMessage(R.string.server_help)
@@ -305,6 +319,42 @@ class MainActivity : AppCompatActivity() {
                 if (!localMode) loadModels()
             }
             .setNeutralButton(R.string.download_vision) { _, _ -> showVisionModelChoices() }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showAdvancedDialog() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 0)
+        }
+        fun field(label: String, value: Int): Pair<TextView, EditText> {
+            val tv = TextView(this).apply { text = label }
+            val et = EditText(this).apply {
+                setText(value.toString())
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                setSingleLine()
+            }
+            layout.addView(tv)
+            layout.addView(et)
+            return tv to et
+        }
+        val (_, ctxField) = field(getString(R.string.advanced_ctx), ctxSize)
+        val (_, roundsField) = field(getString(R.string.advanced_rounds), agentRounds)
+        val (_, tokensField) = field(getString(R.string.advanced_tokens), maxTokens)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.advanced_button)
+            .setView(layout)
+            .setPositiveButton(R.string.save) { _, _ ->
+                ctxSize = ctxField.text.toString().toIntOrNull()?.coerceIn(512, 32768) ?: 2048
+                agentRounds = roundsField.text.toString().toIntOrNull()?.coerceIn(1, 64) ?: 8
+                maxTokens = tokensField.text.toString().toIntOrNull()?.coerceIn(128, 8192) ?: 1024
+                // Контекст применяется при следующей загрузке модели.
+                if (llmHandle != 0L) {
+                    LlamaBridge.nativeFree(llmHandle)
+                    llmHandle = 0
+                }
+            }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
@@ -533,14 +583,47 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun importAttachment(uri: android.net.Uri, isImage: Boolean) {
-        try {
-            val name = Attachments.displayName(this, uri)
-            val path = Attachments.importFile(this, uri, name)
-            pendingAttachments.add(path)
-            refreshAttachmentsRow()
-        } catch (e: Exception) {
-            Toast.makeText(this, e.message, Toast.LENGTH_LONG).show()
+        val size = contentResolver.query(uri, null, null, null, null)?.use { c ->
+            val i = c.getColumnIndex(android.provider.OpenableColumns.SIZE)
+            if (c.moveToFirst() && i >= 0) c.getLong(i) else -1L
+        } ?: -1L
+        if (size > 100L * 1024 * 1024) {
+            val human = if (size >= 1073741824) String.format("%.1f ГБ", size / 1073741824.0)
+            else String.format("%.0f МБ", size / 1048576.0)
+            AlertDialog.Builder(this)
+                .setTitle(R.string.large_file_title)
+                .setMessage(getString(R.string.large_file_msg, human))
+                .setPositiveButton(R.string.large_file_yes) { _, _ -> doImportAttachment(uri) }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+        } else {
+            doImportAttachment(uri)
         }
+    }
+
+    private fun doImportAttachment(uri: android.net.Uri) {
+        statusText.text = getString(R.string.attachment_copying)
+        Thread {
+            var error: String? = null
+            var path: String? = null
+            try {
+                val name = Attachments.displayName(this, uri)
+                path = Attachments.importFile(this, uri, name)
+            } catch (e: Exception) {
+                error = e.message
+            }
+            val localPath = path
+            ui.post {
+                if (error != null) {
+                    statusText.text = error
+                    Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                } else if (localPath != null) {
+                    pendingAttachments.add(localPath)
+                    refreshAttachmentsRow()
+                    refreshModeUi()
+                }
+            }
+        }.start()
     }
 
     private fun refreshAttachmentsRow() {
@@ -708,20 +791,20 @@ class MainActivity : AppCompatActivity() {
             try {
                 if (llmHandle == 0L) {
                     val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
-                    llmHandle = LlamaBridge.nativeInit(modelPath, threads, 2048)
+                    llmHandle = LlamaBridge.nativeInit(modelPath, threads, ctxSize)
                     if (llmHandle == 0L) throw RuntimeException("Не удалось загрузить модель в память")
                 }
                 var round = 0
                 var done = false
-                while (!done && round < 8 && !cancelled.get()) {
+                while (!done && round < agentRounds && !cancelled.get()) {
                     round++
-                    val prompt = LocalModels.buildChatMlPrompt(session.messages, toolsEnabled = true)
+                    val prompt = LocalModels.buildChatMlPrompt(session.messages, maxMessages = 24, toolsEnabled = true)
                     val roundBuffer = StringBuilder()
                     ui.post {
                         statusText.text = getString(R.string.thinking)
                         assistantView?.text = ""
                     }
-                    val ok = LlamaBridge.nativeGenerate(llmHandle, prompt, 1024, object : LlamaBridge.TokenCallback {
+                    val ok = LlamaBridge.nativeGenerate(llmHandle, prompt, maxTokens, object : LlamaBridge.TokenCallback {
                         override fun onToken(piece: String): Boolean {
                             roundBuffer.append(piece)
                             assistantBuffer.append(piece)

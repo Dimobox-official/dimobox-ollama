@@ -11,9 +11,8 @@ import java.net.URLEncoder
 /** Веб-инструменты модели: поиск, чтение страниц, скачивание. Как в ПК-версии. */
 object WebTools {
 
-    private const val UA = "DimoboxOllamaAndroid/1.3"
-    private const val MAX_PAGE = 12000
-    private const val MAX_DOWNLOAD = 200L * 1024 * 1024
+    private const val UA = "DimoboxOllamaAndroid/1.5"
+    private const val MAX_PAGE = 40000
 
     var downloadDir: File? = null
 
@@ -111,10 +110,6 @@ object WebTools {
                     var read = input.read(buffer)
                     while (read >= 0) {
                         total += read
-                        if (total > MAX_DOWNLOAD) {
-                            target.delete()
-                            return "Файл больше 200 МБ — скачивание отменено."
-                        }
                         output.write(buffer, 0, read)
                         read = input.read(buffer)
                     }

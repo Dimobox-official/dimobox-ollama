@@ -14,7 +14,7 @@ import java.io.FileOutputStream
 object Attachments {
 
     private const val MAX_IMAGE_DIM = 1280
-    private const val MAX_TEXT = 200_000
+    private const val MAX_TEXT = 1_000_000
 
     /** Копирует выбранный файл во внутреннюю папку; возвращает локальный путь. */
     fun importFile(context: Context, uri: Uri, displayName: String?): String {
@@ -61,15 +61,24 @@ object Attachments {
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
-    /** Текстовый файл → выдержка для подстановки в текст сообщения. */
+    /** Текстовый файл → выдержка для подстановки в текст сообщения (потоково, без чтения целиком). */
     fun textExcerpt(path: String): String {
         val file = File(path)
-        if (file.length() > 4L * 1024 * 1024) {
-            return "\n\n[Файл ${file.name} больше 4 МБ — пропущен]"
+        val sb = StringBuilder()
+        file.bufferedReader().use { reader ->
+            val buf = CharArray(8192)
+            var total = 0
+            var n = reader.read(buf)
+            while (n >= 0 && total < MAX_TEXT) {
+                val take = minOf(n, MAX_TEXT - total)
+                sb.append(buf, 0, take)
+                total += take
+                n = reader.read(buf)
+            }
         }
-        var text = file.readText()
-        if (text.length > MAX_TEXT) text = text.substring(0, MAX_TEXT) + "\n[Текст файла обрезан]"
-        return "\n\n--- ${file.name} ---\n$text"
+        val note = if (file.length() > MAX_TEXT)
+            "\n[Файл ${file.length() / 1048576} МБ — показан первый 1 МБ текста, модель видит только его]" else ""
+        return "\n\n--- ${file.name} ---\n$sb$note"
     }
 
     /** Собирает сообщение user для /api/chat с картинками из message-JSON. */

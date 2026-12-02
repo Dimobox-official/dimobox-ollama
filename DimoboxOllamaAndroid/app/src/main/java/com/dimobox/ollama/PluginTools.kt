@@ -44,7 +44,7 @@ object PluginTools {
         val toolName get() = "plugin_$name"
     }
 
-    private const val MAX_RESPONSE = 4000
+    private const val MAX_RESPONSE = 16000
     private var plugins = mutableListOf<Plugin>()
     private val enabled = mutableSetOf<String>()
     private var prefs: android.content.SharedPreferences? = null
