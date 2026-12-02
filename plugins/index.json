@@ -1,5 +1,57 @@
 {
   "schema_version": 1,
   "catalog_owner": "Dimobox",
-  "entries": []
+  "entries": [
+    {
+      "name": "QuickTools",
+      "version": "1.0.0",
+      "owner": "Dimobox-official",
+      "repo": "dimobox-mod-quicktools",
+      "source": "https://github.com/Dimobox-official/dimobox-mod-quicktools",
+      "license": "MIT",
+      "commit": "6105e72d16960dff952f45abb0520bdcbc8a3c39",
+      "reviewed_commit": "6105e72d16960dff952f45abb0520bdcbc8a3c39",
+      "archive_sha256": "d1305ea3f72f2bf1c3b630a6df44321a90b11af9fc5cf61e445f1ddc883ba19e",
+      "owner_approved": true,
+      "approved_by": "Dimobox",
+      "ai_reviewed": true,
+      "ai_model": "Kimi K2 (2026-12-02)",
+      "reviewed_at": "2026-12-02",
+      "review_report": "https://github.com/Dimobox-official/dimobox-mod-quicktools#readme"
+    },
+    {
+      "name": "Screenshot",
+      "version": "1.0.0",
+      "owner": "Dimobox-official",
+      "repo": "dimobox-mod-screenshot",
+      "source": "https://github.com/Dimobox-official/dimobox-mod-screenshot",
+      "license": "MIT",
+      "commit": "8f3773ded28ec9df455e682b7b7d4eebf3eb4ed5",
+      "reviewed_commit": "8f3773ded28ec9df455e682b7b7d4eebf3eb4ed5",
+      "archive_sha256": "f7d054229aba81a1c55303d4e5a7c00de3396e584e53fb8bf3f6827e8f4dbcdb",
+      "owner_approved": true,
+      "approved_by": "Dimobox",
+      "ai_reviewed": true,
+      "ai_model": "Kimi K2 (2026-12-02)",
+      "reviewed_at": "2026-12-02",
+      "review_report": "https://github.com/Dimobox-official/dimobox-mod-screenshot#readme"
+    },
+    {
+      "name": "WebSearch",
+      "version": "1.0.0",
+      "owner": "Dimobox-official",
+      "repo": "dimobox-mod-websearch",
+      "source": "https://github.com/Dimobox-official/dimobox-mod-websearch",
+      "license": "MIT",
+      "commit": "156243dd8d9a02ce324e6f4f70d878a0892a54c8",
+      "reviewed_commit": "156243dd8d9a02ce324e6f4f70d878a0892a54c8",
+      "archive_sha256": "2c5e279261b8b4e088cc993abc85cce61aa0e953fa42ff7540d2bce9ff592ef1",
+      "owner_approved": true,
+      "approved_by": "Dimobox",
+      "ai_reviewed": true,
+      "ai_model": "Kimi K2 (2026-12-02)",
+      "reviewed_at": "2026-12-02",
+      "review_report": "https://github.com/Dimobox-official/dimobox-mod-websearch#readme"
+    }
+  ]
 }
