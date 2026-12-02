@@ -11,7 +11,7 @@ import java.net.URLEncoder
 /** Веб-инструменты модели: поиск, чтение страниц, скачивание. Как в ПК-версии. */
 object WebTools {
 
-    private const val UA = "DimoboxOllamaAndroid/1.1"
+    private const val UA = "DimoboxOllamaAndroid/1.3"
     private const val MAX_PAGE = 12000
     private const val MAX_DOWNLOAD = 200L * 1024 * 1024
 
@@ -23,6 +23,7 @@ object WebTools {
         name == "download_file" -> downloadFile(args.optString("url"), args.optString("filename"))
         name.startsWith("fs_") -> FileTools.execute(name, args)
         name.startsWith("browser_") -> AgentBrowser.execute(name, args)
+        name.startsWith("phone_") -> PhoneAgentService.execute(name, args)
         else -> "Неизвестный инструмент: $name"
     }
 

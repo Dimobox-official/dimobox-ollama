@@ -44,4 +44,11 @@
     <string name="tool_working">Инструмент: </string>
     <string name="attached_count">Вложений: </string>
     <string name="remove">Убрать</string>
+    <string name="local_import">Импортировать свою .gguf из хранилища…</string>
+    <string name="local_importing">Копирую модель:</string>
+    <string name="autopilot_label">Автопилот Dimobox</string>
+    <string name="autopilot_description">Позволяет ИИ-агенту Dimobox видеть экран, нажимать, свайпать и вводить текст в приложениях по вашей команде.</string>
+    <string name="autopilot_button">Автопилот телефона…</string>
+    <string name="autopilot_on">✓ Автопилот включён: агент может управлять экраном</string>
+    <string name="autopilot_off">Автопилот выключен. Включите службу Dimobox в настройках специальных возможностей — агент сможет сам нажимать и вводить на экране.</string>
 </resources>

@@ -1,0 +1,217 @@
+package com.dimobox.ollama
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Автопилот телефона: accessibility-сервис, через который модель видит экран,
+ * тапает, свайпает, печатает и открывает приложения — как управление мышью
+ * и клавиатурой в ПК-версии. Пользователь включает сервис в настройках системы.
+ */
+class PhoneAgentService : AccessibilityService() {
+
+    companion object {
+        @Volatile
+        var instance: PhoneAgentService? = null
+
+        fun isEnabled(): Boolean = instance != null
+
+        /** Выполняет phone_*-инструмент. Вызывается из фонового потока агента. */
+        fun execute(name: String, args: JSONObject): String {
+            val svc = instance
+                ?: return "Автопилот выключен. Откройте настройки приложения и включите «Автопилот телефона» (служба специальных возможностей)."
+            return try {
+                when (name) {
+                    "phone_screen" -> svc.screenTree()
+                    "phone_tap" -> svc.tap(args.optDouble("x", -1.0), args.optDouble("y", -1.0))
+                    "phone_swipe" -> svc.swipe(
+                        args.optDouble("x1", -1.0), args.optDouble("y1", -1.0),
+                        args.optDouble("x2", -1.0), args.optDouble("y2", -1.0),
+                        args.optLong("duration_ms", 400L)
+                    )
+                    "phone_type" -> svc.typeText(args.optString("text"))
+                    "phone_key" -> svc.systemKey(args.optString("key"))
+                    "phone_app" -> svc.openApp(args.optString("query"))
+                    else -> "Неизвестный phone-инструмент: $name"
+                }
+            } catch (e: Exception) {
+                "Ошибка автопилота: ${e.message ?: e.javaClass.simpleName}"
+            }
+        }
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun onServiceConnected() {
+        instance = this
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        instance = null
+        return false
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+
+    override fun onInterrupt() {}
+
+    /** Выполняет блок на главном потоке и ждёт результат. */
+    private fun <T> onMain(block: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper()) return block()
+        val ref = AtomicReference<T>()
+        val err = AtomicReference<Throwable>()
+        val latch = CountDownLatch(1)
+        mainHandler.post {
+            try {
+                ref.set(block())
+            } catch (t: Throwable) {
+                err.set(t)
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(10, TimeUnit.SECONDS)
+        err.get()?.let { throw RuntimeException(it) }
+        @Suppress("UNCHECKED_CAST")
+        return ref.get() as T
+    }
+
+    // ---------- Инструменты ----------
+
+    private fun screenTree(): String = onMain {
+        val root = rootInActiveWindow ?: return@onMain "Экран недоступен (заблокирован или нет активного окна)."
+        val sb = StringBuilder()
+        val count = intArrayOf(0)
+        dumpNode(root, sb, 0, count)
+        root.recycle()
+        if (count[0] == 0) "Экран пуст или недоступен." else "Экран телефона (${count[0]} элементов, формат: номер. тип «текст» [x1,y1,x2,y2] флаги):\n$sb"
+    }
+
+    private fun dumpNode(node: AccessibilityNodeInfo, sb: StringBuilder, depth: Int, count: IntArray) {
+        if (count[0] >= 200 || depth > 12) return
+        val text = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        val interesting = text.isNotEmpty() || node.isClickable || node.isEditable || node.isScrollable
+        if (interesting && !rect.isEmpty) {
+            count[0]++
+            val flags = buildString {
+                if (node.isClickable) append(",клик")
+                if (node.isEditable) append(",ввод")
+                if (node.isScrollable) append(",скролл")
+                if (node.isCheckable) append(if (node.isChecked) ",вкл" else ",выкл")
+            }
+            sb.append(count[0]).append(". ")
+                .append(node.className?.toString()?.substringAfterLast('.') ?: "?")
+                .append(" «").append(text.take(60)).append("» [")
+                .append(rect.left).append(',').append(rect.top).append(',')
+                .append(rect.right).append(',').append(rect.bottom).append(']')
+                .append(flags).append('\n')
+        }
+        for (i in 0 until node.childCount) {
+            node.getChild(i)?.let { child ->
+                dumpNode(child, sb, depth + 1, count)
+                child.recycle()
+            }
+        }
+    }
+
+    private fun tap(x: Double, y: Double): String {
+        if (x < 0 || y < 0) return "Нужны координаты x и y из слепка экрана (phone_screen)."
+        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
+        val stroke = GestureDescription.StrokeDescription(path, 0, 80)
+        val ok = dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        return if (ok) "Нажал на ($x, $y). Подожди секунду и сними phone_screen, чтобы увидеть результат."
+        else "Жест нажатия не принят системой."
+    }
+
+    private fun swipe(x1: Double, y1: Double, x2: Double, y2: Double, durationMs: Long): String {
+        if (x1 < 0 || y1 < 0 || x2 < 0 || y2 < 0) return "Нужны координаты x1,y1,x2,y2."
+        val path = Path().apply { moveTo(x1.toFloat(), y1.toFloat()); lineTo(x2.toFloat(), y2.toFloat()) }
+        val stroke = GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(100L, 3000L))
+        val ok = dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        return if (ok) "Свайп ($x1,$y1) → ($x2,$y2) выполнен. Сними phone_screen для результата."
+        else "Жест свайпа не принят системой."
+    }
+
+    private fun typeText(text: String): String {
+        if (text.isEmpty()) return "Пустой текст."
+        return onMain {
+            val root = rootInActiveWindow ?: return@onMain "Нет активного окна."
+            val target = findEditable(root)
+            if (target == null) {
+                root.recycle()
+                return@onMain "Не нашёл поле ввода. Сначала тапни по полю (phone_tap), потом вызывай phone_type."
+            }
+            val args = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+            }
+            val ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            if (!ok) {
+                // Запасной путь: буфер обмена + вставка.
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("dimobox", text))
+                target.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            }
+            target.recycle()
+            root.recycle()
+            "Ввёл текст (${text.length} символов). Сними phone_screen, чтобы проверить."
+        }
+    }
+
+    private fun findEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isEditable) return AccessibilityNodeInfo.obtain(node)
+        for (i in 0 until node.childCount) {
+            node.getChild(i)?.let { child ->
+                val found = findEditable(child)
+                child.recycle()
+                if (found != null) return found
+            }
+        }
+        return null
+    }
+
+    private fun systemKey(key: String): String = onMain {
+        val action = when (key.lowercase()) {
+            "back" -> GLOBAL_ACTION_BACK
+            "home" -> GLOBAL_ACTION_HOME
+            "recents" -> GLOBAL_ACTION_RECENTS
+            "notifications" -> GLOBAL_ACTION_NOTIFICATIONS
+            "lock" -> GLOBAL_ACTION_LOCK_SCREEN
+            else -> return@onMain "Неизвестная кнопка: $key (доступны: back, home, recents, notifications, lock)"
+        }
+        val ok = performGlobalAction(action)
+        if (ok) "Кнопка $key нажата. Сними phone_screen для результата." else "Система не выполнила действие $key."
+    }
+
+    private fun openApp(query: String): String {
+        if (query.isBlank()) return "Укажи название приложения."
+        val pm = packageManager
+        val q = query.lowercase()
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = pm.queryIntentActivities(intent, 0)
+        val match = apps.firstOrNull { it.activityInfo.packageName.lowercase() == q }
+            ?: apps.firstOrNull { it.loadLabel(pm).toString().lowercase().contains(q) }
+            ?: return "Приложение «$query» не найдено."
+        val launch = pm.getLaunchIntentForPackage(match.activityInfo.packageName)
+            ?: return "Не удалось открыть «$query»."
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(launch)
+        return "Открыл «${match.loadLabel(pm)}». Подожди пару секунд и сними phone_screen."
+    }
+}

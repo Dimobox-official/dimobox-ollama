@@ -101,6 +101,43 @@ class MainActivity : AppCompatActivity() {
         cameraPhotoPath = null
     }
 
+    // Импорт своей .gguf-модели из хранилища (USB/флешка) — интернет не нужен.
+    private val importModel = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@registerForActivityResult
+        val name = contentResolver.query(uri, null, null, null, null)?.use { c ->
+            val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (c.moveToFirst() && i >= 0) c.getString(i) else null
+        }
+        busy = true
+        statusText.text = getString(R.string.local_importing)
+        Thread {
+            var error: String? = null
+            var path: String? = null
+            try {
+                path = LocalModels.import(this, uri, name, cancelled) { done ->
+                    ui.post { statusText.text = getString(R.string.local_importing) + " ${done / 1048576} МБ" }
+                }
+            } catch (e: Exception) {
+                error = e.message
+            }
+            val importedPath = path
+            ui.post {
+                busy = false
+                if (error != null) {
+                    statusText.text = error
+                } else if (importedPath != null) {
+                    if (llmHandle != 0L) {
+                        LlamaBridge.nativeFree(llmHandle)
+                        llmHandle = 0
+                    }
+                    localModelPath = importedPath
+                    localMode = true
+                    refreshModeUi()
+                }
+            }
+        }.start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -231,10 +268,24 @@ class MainActivity : AppCompatActivity() {
             text = getString(R.string.local_download)
             setOnClickListener { showLocalModelChoices() }
         }
+        val autopilotInfo = TextView(this).apply {
+            text = if (PhoneAgentService.isEnabled()) getString(R.string.autopilot_on)
+            else getString(R.string.autopilot_off)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.dimobox_muted))
+            setPadding(0, 12, 0, 0)
+        }
+        val autopilotButton = Button(this).apply {
+            text = getString(R.string.autopilot_button)
+            setOnClickListener {
+                startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }
         layout.addView(input)
         layout.addView(localCheck)
         layout.addView(localInfo)
         layout.addView(downloadButton)
+        layout.addView(autopilotInfo)
+        layout.addView(autopilotButton)
         AlertDialog.Builder(this)
             .setTitle(R.string.server_url)
             .setMessage(R.string.server_help)
@@ -262,14 +313,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLocalModelChoices() {
-        val items = LocalModels.AVAILABLE.map { info ->
+        val models = LocalModels.allLocal(this)
+        val items = (models.map { info ->
             val mark = if (java.io.File(LocalModels.modelsDir(this), info.fileName).exists()) " ✓" else ""
             info.title + mark
-        }.toTypedArray()
+        } + getString(R.string.local_import)).toTypedArray()
         AlertDialog.Builder(this)
             .setTitle(R.string.local_download)
             .setItems(items) { _, which ->
-                val info = LocalModels.AVAILABLE[which]
+                if (which == models.size) {
+                    importModel.launch(arrayOf("*/*"))
+                    return@setItems
+                }
+                val info = models[which]
                 val path = LocalModels.pathOf(this, info)
                 if (java.io.File(path).exists()) {
                     AlertDialog.Builder(this)
@@ -612,7 +668,8 @@ class MainActivity : AppCompatActivity() {
             var error: String? = null
             try {
                 if (llmHandle == 0L) {
-                    llmHandle = LlamaBridge.nativeInit(modelPath, 4, 2048)
+                    val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+                    llmHandle = LlamaBridge.nativeInit(modelPath, threads, 2048)
                     if (llmHandle == 0L) throw RuntimeException("Не удалось загрузить модель в память")
                 }
                 var round = 0

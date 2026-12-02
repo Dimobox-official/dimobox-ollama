@@ -1,4 +1,4 @@
-﻿# Сборка Dimobox Ollama Android.
+﻿﻿# Сборка Dimobox Ollama Android.
 # Android Gradle Plugin не работает в путях с кириллицей, поэтому проект
 # копируется в ASCII-папку, собирается там, а готовый APK кладётся сюда.
 $src = $PSScriptRoot
@@ -12,5 +12,5 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Сборка не удалась (код $LASTEXITCODE)" }
 } finally { Pop-Location }
 
-Copy-Item "$dst\app\build\outputs\apk\release\app-release.apk" "$src\DimoboxOllamaAndroid-1.2.apk" -Force
-Write-Host "Готово: $src\DimoboxOllamaAndroid-1.2.apk"
+Copy-Item "$dst\app\build\outputs\apk\release\app-release.apk" "$src\DimoboxOllamaAndroid-1.3.apk" -Force
+Write-Host "Готово: $src\DimoboxOllamaAndroid-1.3.apk"

@@ -1,6 +1,7 @@
 package com.dimobox.ollama
 
 import android.content.Context
+import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -40,7 +41,47 @@ object LocalModels {
         (context.getExternalFilesDir("models") ?: File(context.filesDir, "models")).apply { mkdirs() }
 
     fun downloaded(context: Context): List<ModelInfo> =
-        AVAILABLE.filter { File(modelsDir(context), it.fileName).exists() }
+        allLocal(context).filter { File(modelsDir(context), it.fileName).exists() }
+
+    /** Каталог + импортированные вручную .gguf из папки моделей. */
+    fun allLocal(context: Context): List<ModelInfo> {
+        val known = AVAILABLE.map { it.fileName }.toSet()
+        val dir = modelsDir(context)
+        val imported = (dir.listFiles { f -> f.isFile && f.extension.equals("gguf", true) } ?: emptyArray())
+            .filter { it.name !in known }
+            .map { ModelInfo(it.nameWithoutExtension + " (своя, ~" + (it.length() / 1048576) + " МБ)", it.name, "", (it.length() / 1048576).toInt()) }
+        return AVAILABLE + imported
+    }
+
+    /** Копирует .gguf из хранилища (USB/флешка/мессенджер) в папку моделей. Работает без интернета. */
+    fun import(context: Context, uri: Uri, displayName: String?, cancelled: AtomicBoolean, onProgress: (Long) -> Unit): String {
+        val clean = (displayName?.takeIf { it.endsWith(".gguf", true) } ?: "imported-model.gguf")
+            .replace(Regex("[^A-Za-z0-9А-Яа-я._-]"), "_")
+        val target = File(modelsDir(context), clean)
+        val tmp = File(modelsDir(context), "$clean.part")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(tmp).use { output ->
+                val buffer = ByteArray(256 * 1024)
+                var done = 0L
+                var read = input.read(buffer)
+                while (read >= 0) {
+                    if (cancelled.get()) {
+                        tmp.delete()
+                        throw RuntimeException("Отменено пользователем")
+                    }
+                    output.write(buffer, 0, read)
+                    done += read
+                    onProgress(done)
+                    read = input.read(buffer)
+                }
+            }
+        } ?: throw RuntimeException("Не удалось открыть файл")
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
+        }
+        return target.absolutePath
+    }
 
     fun pathOf(context: Context, info: ModelInfo): String =
         File(modelsDir(context), info.fileName).absolutePath
@@ -53,7 +94,7 @@ object LocalModels {
         conn.connectTimeout = 15000
         conn.readTimeout = 60000
         conn.instanceFollowRedirects = true
-        conn.setRequestProperty("User-Agent", "DimoboxOllamaAndroid/1.2")
+        conn.setRequestProperty("User-Agent", "DimoboxOllamaAndroid/1.3")
         try {
             val code = conn.responseCode
             if (code != 200) throw RuntimeException("HTTP $code при скачивании модели")
@@ -96,15 +137,44 @@ object LocalModels {
         "- fs_list(path: string) — список файлов в рабочей папке на телефоне;\n" +
         "- fs_read(path: string) — прочитать файл;\n" +
         "- fs_write(path: string, content: string) — записать/изменить файл (создаётся резервная копия .bak). Используй для редактирования кода.\n" +
+        "- phone_screen() — снять слепок экрана телефона: список элементов с координатами (нужен автопилот);\n" +
+        "- phone_tap(x: number, y: number) — нажать на экран в точке (x, y) из слепка;\n" +
+        "- phone_swipe(x1: number, y1: number, x2: number, y2: number) — свайп по экрану;\n" +
+        "- phone_type(text: string) — ввести текст в активное поле;\n" +
+        "- phone_key(key: back|home|recents) — системная кнопка;\n" +
+        "- phone_app(query: string) — открыть приложение по названию.\n" +
+        "Пример:\n" +
+        "Пользователь: создай файл hello.txt с текстом привет\n" +
+        "Ассистент: <tool_call>\n{\"name\": \"fs_write\", \"arguments\": {\"path\": \"hello.txt\", \"content\": \"привет\"}}\n</tool_call>\n" +
         "После блока tool_call не пиши ничего. Результат придёт следующим сообщением — тогда продолжи работу или ответь пользователю. Действуй самостоятельно до полного выполнения задачи."
 
     private val TOOL_CALL_RE = Regex("<tool_call>\\s*(\\{[\\s\\S]*?\\})\\s*</tool_call>")
+    private val JSON_CANDIDATE_RE = Regex("\\{[^{}]*(?:\\{[^{}]*\\}[^{}]*)*\\}")
 
     /** Извлекает вызов инструмента из ответа модели или null. */
     fun parseToolCall(text: String): Pair<String, JSONObject>? {
-        val m = TOOL_CALL_RE.find(text) ?: return null
+        // 1) Строгий формат с тегами.
+        TOOL_CALL_RE.find(text)?.let { m ->
+            parseCallJson(m.groupValues[1])?.let { return it }
+        }
+        // 2) Терпимый разбор: маленькие модели часто шлют голый JSON без тегов.
+        for (m in JSON_CANDIDATE_RE.findAll(text)) {
+            val parsed = parseCallJson(m.value) ?: continue
+            if (KNOWN_TOOLS.contains(parsed.first)) return parsed
+        }
+        return null
+    }
+
+    private val KNOWN_TOOLS = setOf(
+        "web_search", "open_webpage", "download_file",
+        "browser_open", "browser_read", "browser_scroll", "browser_links", "browser_click", "browser_download",
+        "fs_list", "fs_read", "fs_write",
+        "phone_screen", "phone_tap", "phone_swipe", "phone_type", "phone_key", "phone_app"
+    )
+
+    private fun parseCallJson(raw: String): Pair<String, JSONObject>? {
         return try {
-            val json = JSONObject(m.groupValues[1])
+            val json = JSONObject(raw)
             val name = json.optString("name")
             if (name.isBlank()) null
             else name to (json.optJSONObject("arguments") ?: JSONObject())

@@ -80,6 +80,22 @@ object OllamaApi {
         .put(tool("browser_download", "Download a file from a URL found in the browser into the phone Downloads.",
             JSONObject().put("url", JSONObject().put("type", "string").put("description", "File URL"))
                 .put("filename", JSONObject().put("type", "string").put("description", "Optional file name")), "url"))
+        .put(tool("phone_screen", "Capture the phone screen as a numbered list of UI elements with coordinates. Requires the autopilot accessibility service.",
+            JSONObject().put("dummy", JSONObject().put("type", "string")), "dummy"))
+        .put(tool("phone_tap", "Tap the phone screen at coordinates from phone_screen.",
+            JSONObject().put("x", JSONObject().put("type", "number").put("description", "X coordinate"))
+                .put("y", JSONObject().put("type", "number").put("description", "Y coordinate")), "x"))
+        .put(tool("phone_swipe", "Swipe the phone screen between two points.",
+            JSONObject().put("x1", JSONObject().put("type", "number"))
+                .put("y1", JSONObject().put("type", "number"))
+                .put("x2", JSONObject().put("type", "number"))
+                .put("y2", JSONObject().put("type", "number")), "x1"))
+        .put(tool("phone_type", "Type text into the focused input field on the phone screen.",
+            JSONObject().put("text", JSONObject().put("type", "string").put("description", "Text to type")), "text"))
+        .put(tool("phone_key", "Press a system button: back, home, recents, notifications, lock.",
+            JSONObject().put("key", JSONObject().put("type", "string").put("description", "back|home|recents|notifications|lock")), "key"))
+        .put(tool("phone_app", "Open an installed app by its name or package.",
+            JSONObject().put("query", JSONObject().put("type", "string").put("description", "App name or package")), "query"))
 
     private fun tool(name: String, description: String, properties: JSONObject, required: String): JSONObject {
         return JSONObject().put("type", "function").put("function", JSONObject()
