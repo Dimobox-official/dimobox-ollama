@@ -1,0 +1,781 @@
+package com.dimobox.ollama
+
+import android.Manifest
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var modelSpinner: Spinner
+    private lateinit var settingsButton: ImageButton
+    private lateinit var sessionsButton: ImageButton
+    private lateinit var newChatButton: ImageButton
+    private lateinit var attachButton: ImageButton
+    private lateinit var micButton: ImageButton
+    private lateinit var statusText: TextView
+    private lateinit var chatScroll: ScrollView
+    private lateinit var chatContainer: LinearLayout
+    private lateinit var attachmentsRow: LinearLayout
+    private lateinit var inputText: EditText
+    private lateinit var sendButton: Button
+
+    private val ui = Handler(Looper.getMainLooper())
+    private var busy = false
+    private var assistantView: TextView? = null
+    private var assistantBuffer = StringBuilder()
+    private val cancelled = AtomicBoolean(false)
+
+    private lateinit var store: SessionStore
+    private lateinit var session: ChatSession
+    private val pendingAttachments = mutableListOf<String>()
+
+    private var recognizer: SpeechRecognizer? = null
+    private var listening = false
+
+    // Локальный режим (llama.cpp на процессоре телефона)
+    private var llmHandle: Long = 0
+    private var localMode: Boolean
+        get() = prefs.getBoolean("local_mode", false)
+        set(value) = prefs.edit().putBoolean("local_mode", value).apply()
+    private var localModelPath: String?
+        get() = prefs.getString("local_model", null)
+        set(value) = prefs.edit().putString("local_model", value).apply()
+
+    private val prefs by lazy { getSharedPreferences("dimobox", Context.MODE_PRIVATE) }
+    private var serverUrl: String
+        get() = prefs.getString("server", DEFAULT_SERVER) ?: DEFAULT_SERVER
+        set(value) = prefs.edit().putString("server", value).apply()
+
+    companion object {
+        private const val DEFAULT_SERVER = "http://192.168.1.10:11434"
+        private const val MIC_REQUEST = 42
+    }
+
+    private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let { importAttachment(it, true) }
+    }
+    private val pickFile = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let { importAttachment(it, false) }
+    }
+    private var cameraPhotoPath: String? = null
+    private val takePicture = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val path = cameraPhotoPath
+        if (success && path != null && java.io.File(path).exists()) {
+            pendingAttachments.add(path)
+            refreshAttachmentsRow()
+        } else if (!success) {
+            Toast.makeText(this, R.string.camera_error, Toast.LENGTH_SHORT).show()
+        }
+        cameraPhotoPath = null
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        modelSpinner = findViewById(R.id.modelSpinner)
+        settingsButton = findViewById(R.id.settingsButton)
+        sessionsButton = findViewById(R.id.sessionsButton)
+        newChatButton = findViewById(R.id.newChatButton)
+        attachButton = findViewById(R.id.attachButton)
+        micButton = findViewById(R.id.micButton)
+        statusText = findViewById(R.id.statusText)
+        chatScroll = findViewById(R.id.chatScroll)
+        chatContainer = findViewById(R.id.chatContainer)
+        attachmentsRow = findViewById(R.id.attachmentsRow)
+        inputText = findViewById(R.id.inputText)
+        sendButton = findViewById(R.id.sendButton)
+
+        WebTools.downloadDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        FileTools.init(this)
+        AgentBrowser.init(this, findViewById(R.id.agentBrowser))
+
+        store = SessionStore(this)
+        store.load()
+        session = store.sessions.firstOrNull() ?: ChatSession().also { store.add(it) }
+        renderSession()
+
+        sendButton.setOnClickListener { if (busy) stopGeneration() else sendMessage() }
+        settingsButton.setOnClickListener { showSettings() }
+        sessionsButton.setOnClickListener { showSessions() }
+        newChatButton.setOnClickListener { newSession() }
+        attachButton.setOnClickListener { showAttachChoices() }
+        micButton.setOnClickListener { toggleVoice() }
+
+        refreshModeUi()
+        if (!localMode) loadModels()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        store.save()
+    }
+
+    override fun onDestroy() {
+        recognizer?.destroy()
+        if (llmHandle != 0L) {
+            LlamaBridge.nativeFree(llmHandle)
+            llmHandle = 0
+        }
+        super.onDestroy()
+    }
+
+    // ---------- Сессии ----------
+
+    private fun newSession() {
+        store.save()
+        session = ChatSession(model = selectedModelName() ?: "")
+        store.add(session)
+        pendingAttachments.clear()
+        renderSession()
+    }
+
+    private fun showSessions() {
+        if (store.sessions.isEmpty()) return
+        val titles = store.sessions.map { it.title }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.sessions)
+            .setItems(titles) { _, which ->
+                store.save()
+                session = store.sessions[which]
+                pendingAttachments.clear()
+                renderSession()
+            }
+            .setNeutralButton(R.string.delete) { _, _ ->
+                AlertDialog.Builder(this)
+                    .setMessage(R.string.delete_chat)
+                    .setPositiveButton(R.string.delete) { _, _ ->
+                        store.remove(session)
+                        session = store.sessions.firstOrNull() ?: ChatSession().also { store.add(it) }
+                        renderSession()
+                    }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun renderSession() {
+        chatContainer.removeAllViews()
+        for (i in 0 until session.messages.length()) {
+            val m = session.messages.getJSONObject(i)
+            val role = m.optString("role")
+            if (role != "user" && role != "assistant") continue
+            val images = m.optJSONArray("images")
+            val imagePath = if (images != null && images.length() > 0) images.getString(0) else null
+            val displayText = if (role == "assistant") LocalModels.stripToolMarkup(m.optString("content")) else m.optString("content")
+            addBubble(displayText, role == "user", imagePath)
+        }
+        refreshAttachmentsRow()
+        statusText.text = getString(R.string.empty_chat)
+        title = session.title
+    }
+
+    // ---------- Сервер и модели ----------
+
+    private fun showSettings() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(56, 32, 56, 0)
+        }
+        val input = EditText(this).apply {
+            setText(serverUrl)
+            hint = getString(R.string.server_hint)
+            setSingleLine()
+        }
+        val localCheck = android.widget.CheckBox(this).apply {
+            text = getString(R.string.local_mode)
+            isChecked = localMode
+        }
+        val downloaded = LocalModels.downloaded(this)
+        val localInfo = TextView(this).apply {
+            text = if (downloaded.isEmpty()) getString(R.string.local_none)
+            else downloaded.joinToString("\n") { "✓ " + it.title }
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.dimobox_muted))
+            setPadding(0, 12, 0, 0)
+        }
+        val downloadButton = Button(this).apply {
+            text = getString(R.string.local_download)
+            setOnClickListener { showLocalModelChoices() }
+        }
+        layout.addView(input)
+        layout.addView(localCheck)
+        layout.addView(localInfo)
+        layout.addView(downloadButton)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.server_url)
+            .setMessage(R.string.server_help)
+            .setView(layout)
+            .setPositiveButton(R.string.save) { _, _ ->
+                val url = input.text.toString().trim()
+                if (url.isNotEmpty()) serverUrl = url
+                localMode = localCheck.isChecked
+                refreshModeUi()
+                if (!localMode) loadModels()
+            }
+            .setNeutralButton(R.string.download_vision) { _, _ -> showVisionModelChoices() }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun refreshModeUi() {
+        modelSpinner.isEnabled = !localMode
+        statusText.text = if (localMode) {
+            val name = localModelPath?.substringAfterLast('/') ?: getString(R.string.local_no_model)
+            getString(R.string.local_active) + ": " + name
+        } else {
+            getString(R.string.empty_chat)
+        }
+    }
+
+    private fun showLocalModelChoices() {
+        val items = LocalModels.AVAILABLE.map { info ->
+            val mark = if (java.io.File(LocalModels.modelsDir(this), info.fileName).exists()) " ✓" else ""
+            info.title + mark
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.local_download)
+            .setItems(items) { _, which ->
+                val info = LocalModels.AVAILABLE[which]
+                val path = LocalModels.pathOf(this, info)
+                if (java.io.File(path).exists()) {
+                    AlertDialog.Builder(this)
+                        .setTitle(info.title)
+                        .setPositiveButton(R.string.use) { _, _ ->
+                            if (localModelPath != path) {
+                                if (llmHandle != 0L) {
+                                    LlamaBridge.nativeFree(llmHandle)
+                                    llmHandle = 0
+                                }
+                                localModelPath = path
+                            }
+                            localMode = true
+                            refreshModeUi()
+                        }
+                        .setNeutralButton(R.string.delete) { _, _ ->
+                            if (localModelPath == path && llmHandle != 0L) {
+                                LlamaBridge.nativeFree(llmHandle)
+                                llmHandle = 0
+                            }
+                            java.io.File(path).delete()
+                            if (localModelPath == path) localModelPath = null
+                            refreshModeUi()
+                        }
+                        .setNegativeButton(R.string.cancel, null)
+                        .show()
+                } else {
+                    downloadLocalModel(info)
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun downloadLocalModel(info: LocalModels.ModelInfo) {
+        if (busy) return
+        busy = true
+        sendButton.text = getString(R.string.stop)
+        cancelled.set(false)
+        Thread {
+            var error: String? = null
+            try {
+                LocalModels.download(this, info, cancelled) { done, total ->
+                    val mb = if (total > 0) " ${done / 1048576}/${total / 1048576} МБ" else " ${done / 1048576} МБ"
+                    ui.post { statusText.text = getString(R.string.local_downloading) + mb }
+                }
+            } catch (e: Exception) {
+                if (!cancelled.get()) error = e.message
+            }
+            ui.post {
+                busy = false
+                sendButton.text = getString(R.string.send)
+                when {
+                    cancelled.get() -> statusText.text = getString(R.string.stopped)
+                    error != null -> statusText.text = error
+                    else -> {
+                        localModelPath = LocalModels.pathOf(this@MainActivity, info)
+                        localMode = true
+                        refreshModeUi()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun showVisionModelChoices() {
+        val models = arrayOf("qwen2.5vl:3b (~3 ГБ)", "llava:7b (~4,7 ГБ)")
+        val ids = arrayOf("qwen2.5vl:3b", "llava:7b")
+        AlertDialog.Builder(this)
+            .setTitle(R.string.download_vision)
+            .setItems(models) { _, which -> pullModel(ids[which]) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun pullModel(name: String) {
+        if (busy) return
+        busy = true
+        sendButton.text = getString(R.string.stop)
+        cancelled.set(false)
+        val base = serverUrl
+        Thread {
+            var error: String? = null
+            try {
+                OllamaApi.pullModel(base, name, cancelled) { status, done, total ->
+                    val mb = if (total > 0) " ${done / 1048576}/${total / 1048576} МБ" else ""
+                    ui.post { statusText.text = "${getString(R.string.downloading_model)} $status$mb" }
+                }
+            } catch (e: Exception) {
+                error = e.message
+            }
+            ui.post {
+                busy = false
+                sendButton.text = getString(R.string.send)
+                if (error != null && !cancelled.get()) {
+                    statusText.text = error
+                } else if (cancelled.get()) {
+                    statusText.text = getString(R.string.stopped)
+                } else {
+                    loadModels()
+                }
+            }
+        }.start()
+    }
+
+    private fun loadModels() {
+        val base = serverUrl
+        statusText.text = getString(R.string.server_saved)
+        Thread {
+            try {
+                val models = OllamaApi.fetchModels(base)
+                ui.post { applyModels(models) }
+            } catch (e: Exception) {
+                ui.post { statusText.text = "${getString(R.string.connect_error)}: ${e.message}" }
+            }
+        }.start()
+    }
+
+    private fun applyModels(models: List<String>) {
+        if (models.isEmpty()) {
+            statusText.text = getString(R.string.no_models)
+            return
+        }
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, models)
+        modelSpinner.adapter = adapter
+        val wanted = session.model.ifBlank { prefs.getString("model", "") ?: "" }
+        val index = models.indexOf(wanted)
+        modelSpinner.setSelection(if (index >= 0) index else 0)
+        statusText.text = getString(R.string.empty_chat)
+    }
+
+    private fun selectedModelName(): String? = modelSpinner.selectedItem?.toString()
+
+    // ---------- Вложения ----------
+
+    private fun showAttachChoices() {
+        val items = arrayOf(
+            getString(R.string.attach_camera),
+            getString(R.string.attach_photo),
+            getString(R.string.attach_file)
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.attach)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> launchCamera()
+                    1 -> pickImage.launch("image/*")
+                    else -> pickFile.launch("*/*")
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun launchCamera() {
+        try {
+            val dir = java.io.File(cacheDir, "camera").apply { mkdirs() }
+            val photo = java.io.File(dir, "photo-${System.currentTimeMillis()}.jpg")
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                this, "$packageName.fileprovider", photo)
+            cameraPhotoPath = photo.absolutePath
+            takePicture.launch(uri)
+        } catch (e: Exception) {
+            Toast.makeText(this, R.string.camera_error, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun importAttachment(uri: android.net.Uri, isImage: Boolean) {
+        try {
+            val name = Attachments.displayName(this, uri)
+            val path = Attachments.importFile(this, uri, name)
+            pendingAttachments.add(path)
+            refreshAttachmentsRow()
+        } catch (e: Exception) {
+            Toast.makeText(this, e.message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun refreshAttachmentsRow() {
+        attachmentsRow.removeAllViews()
+        attachmentsRow.visibility = if (pendingAttachments.isEmpty()) View.GONE else View.VISIBLE
+        pendingAttachments.forEachIndexed { index, path ->
+            val chip = TextView(this).apply {
+                text = "📎 " + path.substringAfterLast('/') + "  ✕"
+                setTextColor(ContextCompat.getColor(context, R.color.dimobox_text))
+                setBackgroundResource(R.drawable.bg_bubble_assistant)
+                setPadding(16, 8, 16, 8)
+                setOnClickListener {
+                    pendingAttachments.removeAt(index)
+                    refreshAttachmentsRow()
+                }
+            }
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            params.setMargins(0, 4, 8, 4)
+            attachmentsRow.addView(chip, params)
+        }
+    }
+
+    // ---------- Голосовой ввод ----------
+
+    private fun toggleVoice() {
+        if (listening) {
+            recognizer?.stopListening()
+            stopVoiceUi()
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), MIC_REQUEST)
+            return
+        }
+        startVoice()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == MIC_REQUEST && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            startVoice()
+        } else if (requestCode == MIC_REQUEST) {
+            Toast.makeText(this, R.string.mic_permission, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun startVoice() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Toast.makeText(this, R.string.voice_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (recognizer == null) recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        }
+        recognizer?.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(results: Bundle) {
+                val text = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!text.isNullOrBlank()) appendVoiceText(text)
+                stopVoiceUi()
+            }
+            override fun onPartialResults(partialResults: Bundle) {}
+            override fun onError(error: Int) { stopVoiceUi() }
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { stopVoiceUi() }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        recognizer?.startListening(intent)
+        listening = true
+        statusText.text = getString(R.string.listening)
+    }
+
+    private fun appendVoiceText(text: String) {
+        val current = inputText.text.toString()
+        inputText.setText(if (current.isBlank()) text else "$current $text")
+        inputText.setSelection(inputText.text.length)
+    }
+
+    private fun stopVoiceUi() {
+        listening = false
+        statusText.text = getString(R.string.empty_chat)
+    }
+
+    // ---------- Чат ----------
+
+    private fun addBubble(text: String, isUser: Boolean, imagePath: String? = null): TextView {
+        val row = LayoutInflater.from(this).inflate(R.layout.item_message, chatContainer, false) as LinearLayout
+        val bubble = row.findViewById<LinearLayout>(R.id.bubble)
+        val view = row.findViewById<TextView>(R.id.messageText)
+        val imageView = row.findViewById<ImageView>(R.id.messageImage)
+        view.text = text
+        bubble.setBackgroundResource(if (isUser) R.drawable.bg_bubble_user else R.drawable.bg_bubble_assistant)
+        row.gravity = if (isUser) Gravity.END else Gravity.START
+        if (imagePath != null && java.io.File(imagePath).exists()) {
+            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+            imageView.setImageBitmap(BitmapFactory.decodeFile(imagePath, opts))
+            imageView.visibility = View.VISIBLE
+        }
+        view.setOnLongClickListener {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("message", view.text))
+            Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
+            true
+        }
+        chatContainer.addView(row)
+        scrollDown()
+        return view
+    }
+
+    private fun scrollDown() {
+        ui.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun stopGeneration() {
+        cancelled.set(true)
+        OllamaApi.cancelActive()
+        try { LlamaBridge.nativeCancel() } catch (_: Throwable) {}
+    }
+
+    // ---------- Локальный режим (llama.cpp + агент-цикл) ----------
+
+    private fun sendLocalMessage() {
+        if (busy) return
+        var text = inputText.text.toString().trim()
+        if (text.isEmpty() && pendingAttachments.isEmpty()) return
+        val modelPath = localModelPath
+        if (modelPath == null || !java.io.File(modelPath).exists()) {
+            statusText.text = getString(R.string.local_active) + ": " + getString(R.string.local_no_model)
+            showLocalModelChoices()
+            return
+        }
+        // Файлы — текстом; фото локальные текстовые модели не видят.
+        pendingAttachments.filter { !Attachments.isImagePath(it) }.forEach { path ->
+            text += try { Attachments.textExcerpt(path) } catch (e: Exception) { "\n[Не удалось прочитать $path]" }
+        }
+        pendingAttachments.clear()
+        refreshAttachmentsRow()
+        if (text.isEmpty()) return
+
+        session.messages.put(JSONObject().put("role", "user").put("content", text))
+        if (session.title == "Новый чат" && text.isNotBlank()) {
+            session.title = if (text.length > 38) text.substring(0, 38) + "…" else text
+        }
+        store.save()
+
+        addBubble(text, isUser = true)
+        inputText.text.clear()
+
+        busy = true
+        cancelled.set(false)
+        sendButton.text = getString(R.string.stop)
+        assistantBuffer = StringBuilder()
+        assistantView = addBubble(getString(R.string.thinking), isUser = false)
+        statusText.text = getString(R.string.local_loading)
+
+        Thread {
+            var error: String? = null
+            try {
+                if (llmHandle == 0L) {
+                    llmHandle = LlamaBridge.nativeInit(modelPath, 4, 2048)
+                    if (llmHandle == 0L) throw RuntimeException("Не удалось загрузить модель в память")
+                }
+                var round = 0
+                var done = false
+                while (!done && round < 8 && !cancelled.get()) {
+                    round++
+                    val prompt = LocalModels.buildChatMlPrompt(session.messages, toolsEnabled = true)
+                    val roundBuffer = StringBuilder()
+                    ui.post {
+                        statusText.text = getString(R.string.thinking)
+                        assistantView?.text = ""
+                    }
+                    val ok = LlamaBridge.nativeGenerate(llmHandle, prompt, 1024, object : LlamaBridge.TokenCallback {
+                        override fun onToken(piece: String): Boolean {
+                            roundBuffer.append(piece)
+                            assistantBuffer.append(piece)
+                            val display = LocalModels.stripToolMarkup(roundBuffer.toString())
+                            ui.post {
+                                assistantView?.text = display
+                                scrollDown()
+                            }
+                            return !cancelled.get()
+                        }
+                    })
+                    if (!ok && !cancelled.get() && roundBuffer.isEmpty()) throw RuntimeException("Ошибка генерации")
+
+                    val answer = roundBuffer.toString()
+                    session.messages.put(JSONObject().put("role", "assistant").put("content", answer))
+                    store.save()
+
+                    val call = LocalModels.parseToolCall(answer)
+                    if (call == null || cancelled.get()) {
+                        done = true
+                    } else {
+                        val (toolName, toolArgs) = call
+                        ui.post { statusText.text = getString(R.string.tool_working) + toolName }
+                        val result = try {
+                            WebTools.execute(toolName, toolArgs)
+                        } catch (e: Exception) {
+                            "Ошибка инструмента: ${e.message}"
+                        }
+                        session.messages.put(JSONObject().put("role", "tool").put("content", result))
+                        store.save()
+                        // новый пузырь для продолжения ответа
+                        ui.post {
+                            assistantBuffer = StringBuilder()
+                            assistantView = addBubble("…", isUser = false)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                if (!cancelled.get()) error = e.message ?: e.javaClass.simpleName
+            }
+            ui.post {
+                busy = false
+                sendButton.text = getString(R.string.send)
+                assistantView = null
+                when {
+                    cancelled.get() -> statusText.text = getString(R.string.stopped)
+                    error != null -> {
+                        statusText.text = error
+                        if (assistantBuffer.isEmpty()) addBubble("Ошибка: $error", isUser = false)
+                    }
+                    else -> {
+                        store.save()
+                        refreshModeUi()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun sendMessage() {
+        if (busy) return
+        if (localMode) {
+            sendLocalMessage()
+            return
+        }
+        var text = inputText.text.toString().trim()
+        val model = selectedModelName()
+        if (model == null) {
+            statusText.text = getString(R.string.choose_model)
+            return
+        }
+        if (text.isEmpty() && pendingAttachments.isEmpty()) return
+
+        // Вложения: фото — в images[], файлы — текстом в сообщение.
+        val imagePaths = pendingAttachments.filter { Attachments.isImagePath(it) }
+        pendingAttachments.filter { !Attachments.isImagePath(it) }.forEach { path ->
+            text += try { Attachments.textExcerpt(path) } catch (e: Exception) { "\n[Не удалось прочитать $path]" }
+        }
+        pendingAttachments.clear()
+        refreshAttachmentsRow()
+
+        val userMsg = JSONObject().put("role", "user").put("content", text)
+        if (imagePaths.isNotEmpty()) {
+            userMsg.put("images", JSONArray(imagePaths))
+        }
+        session.messages.put(userMsg)
+        if (session.title == "Новый чат" && text.isNotBlank()) {
+            session.title = if (text.length > 38) text.substring(0, 38) + "…" else text
+        }
+        session.model = model
+        prefs.edit().putString("model", model).apply()
+        store.save()
+
+        addBubble(text, isUser = true, imagePath = imagePaths.firstOrNull())
+        inputText.text.clear()
+
+        busy = true
+        cancelled.set(false)
+        sendButton.text = getString(R.string.stop)
+        assistantBuffer = StringBuilder()
+        assistantView = addBubble(getString(R.string.thinking), isUser = false)
+        statusText.text = getString(R.string.thinking)
+
+        val base = serverUrl
+        // Снимок истории для запроса: фото кодируются в base64.
+        val requestMessages = JSONArray()
+        for (i in 0 until session.messages.length()) {
+            val m = session.messages.getJSONObject(i)
+            val role = m.optString("role")
+            if (role != "user" && role != "assistant") continue
+            requestMessages.put(try { Attachments.toApiMessage(m) } catch (e: Exception) {
+                JSONObject().put("role", role).put("content", m.optString("content"))
+            })
+        }
+
+        Thread {
+            var error: String? = null
+            try {
+                OllamaApi.chatWithTools(base, model, requestMessages, true, cancelled,
+                    onDelta = { delta ->
+                        assistantBuffer.append(delta)
+                        ui.post {
+                            assistantView?.text = assistantBuffer.toString()
+                            scrollDown()
+                        }
+                    },
+                    onTool = { name ->
+                        ui.post { statusText.text = getString(R.string.tool_working) + name }
+                    })
+            } catch (e: Exception) {
+                if (!cancelled.get()) error = e.message ?: e.javaClass.simpleName
+            }
+            val answer = assistantBuffer.toString()
+            ui.post {
+                busy = false
+                sendButton.text = getString(R.string.send)
+                assistantView = null
+                when {
+                    cancelled.get() -> statusText.text = getString(R.string.stopped)
+                    error != null -> {
+                        statusText.text = error
+                        if (answer.isEmpty()) addBubble("Ошибка: $error", isUser = false)
+                    }
+                    else -> {
+                        session.messages.put(JSONObject().put("role", "assistant").put("content", answer))
+                        store.save()
+                        statusText.text = getString(R.string.empty_chat)
+                    }
+                }
+            }
+        }.start()
+    }
+}

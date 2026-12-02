@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="dimobox_base">#FF1B1E27</color>
+    <color name="dimobox_surface">#FF262A36</color>
+    <color name="dimobox_input">#FF2F3342</color>
+    <color name="dimobox_text">#FFF2F4FA</color>
+    <color name="dimobox_muted">#FF9AA0B4</color>
+    <color name="dimobox_accent">#FF6C8CFF</color>
+    <color name="dimobox_accent_dark">#FF4A63C8</color>
+    <color name="dimobox_user_bubble">#FF3A5BD9</color>
+    <color name="dimobox_assistant_bubble">#FF2F3342</color>
+</resources>

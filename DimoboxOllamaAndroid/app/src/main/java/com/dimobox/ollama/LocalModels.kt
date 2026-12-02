@@ -1,0 +1,139 @@
+package com.dimobox.ollama
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Локальные GGUF-модели: скачивание, хранение, сборка ChatML-промпта. */
+object LocalModels {
+
+    data class ModelInfo(val title: String, val fileName: String, val url: String, val sizeMb: Int)
+
+    val AVAILABLE = listOf(
+        ModelInfo(
+            "Qwen2.5 0.5B Instruct (быстрая, ~0,4 ГБ)",
+            "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+            400
+        ),
+        ModelInfo(
+            "Qwen2.5 1.5B Instruct (умнее, ~1 ГБ)",
+            "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+            1000
+        ),
+        ModelInfo(
+            "DeepSeek R1 Distill 1.5B (рассуждающая, ~1,1 ГБ)",
+            "deepseek-r1-distill-qwen-1.5b-q4_k_m.gguf",
+            "https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf",
+            1100
+        )
+    )
+
+    /** Внешняя папка приложения: модели видны в файловом менеджере и доступны для заливки. */
+    fun modelsDir(context: Context): File =
+        (context.getExternalFilesDir("models") ?: File(context.filesDir, "models")).apply { mkdirs() }
+
+    fun downloaded(context: Context): List<ModelInfo> =
+        AVAILABLE.filter { File(modelsDir(context), it.fileName).exists() }
+
+    fun pathOf(context: Context, info: ModelInfo): String =
+        File(modelsDir(context), info.fileName).absolutePath
+
+    /** Скачивает модель с прогрессом; бросает исключение при ошибке/отмене. */
+    fun download(context: Context, info: ModelInfo, cancelled: AtomicBoolean, onProgress: (Long, Long) -> Unit) {
+        val target = File(modelsDir(context), info.fileName)
+        val tmp = File(modelsDir(context), info.fileName + ".part")
+        val conn = URL(info.url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 15000
+        conn.readTimeout = 60000
+        conn.instanceFollowRedirects = true
+        conn.setRequestProperty("User-Agent", "DimoboxOllamaAndroid/1.2")
+        try {
+            val code = conn.responseCode
+            if (code != 200) throw RuntimeException("HTTP $code при скачивании модели")
+            val total = conn.contentLength.toLong()
+            conn.inputStream.use { input ->
+                FileOutputStream(tmp).use { output ->
+                    val buffer = ByteArray(256 * 1024)
+                    var done = 0L
+                    var read = input.read(buffer)
+                    while (read >= 0) {
+                        if (cancelled.get()) throw RuntimeException("Отменено пользователем")
+                        output.write(buffer, 0, read)
+                        done += read
+                        onProgress(done, total)
+                        read = input.read(buffer)
+                    }
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
+        }
+    }
+
+    private const val TOOLS_PROMPT = "\n\nУ тебя есть инструменты. Чтобы вызвать инструмент, ответь СТРОГО одним блоком:\n" +
+        "<tool_call>\n{\"name\": \"ИМЯ\", \"arguments\": {\"аргумент\": \"значение\"}}\n</tool_call>\n" +
+        "Доступные инструменты:\n" +
+        "- web_search(query: string) — поиск в интернете;\n" +
+        "- open_webpage(url: string) — прочитать веб-страницу;\n" +
+        "- download_file(url: string, filename: string) — скачать файл на телефон пользователя;\n" +
+        "- browser_open(url: string) — открыть страницу во встроенном браузере на экране телефона;\n" +
+        "- browser_read() — прочитать текст текущей страницы браузера;\n" +
+        "- browser_scroll(direction: down|up) — пролистать страницу;\n" +
+        "- browser_links() — список ссылок на странице с номерами;\n" +
+        "- browser_click(index: number) — перейти по ссылке с номером;\n" +
+        "- browser_download(url: string, filename: string) — скачать файл по ссылке из браузера;\n" +
+        "- fs_list(path: string) — список файлов в рабочей папке на телефоне;\n" +
+        "- fs_read(path: string) — прочитать файл;\n" +
+        "- fs_write(path: string, content: string) — записать/изменить файл (создаётся резервная копия .bak). Используй для редактирования кода.\n" +
+        "После блока tool_call не пиши ничего. Результат придёт следующим сообщением — тогда продолжи работу или ответь пользователю. Действуй самостоятельно до полного выполнения задачи."
+
+    private val TOOL_CALL_RE = Regex("<tool_call>\\s*(\\{[\\s\\S]*?\\})\\s*</tool_call>")
+
+    /** Извлекает вызов инструмента из ответа модели или null. */
+    fun parseToolCall(text: String): Pair<String, JSONObject>? {
+        val m = TOOL_CALL_RE.find(text) ?: return null
+        return try {
+            val json = JSONObject(m.groupValues[1])
+            val name = json.optString("name")
+            if (name.isBlank()) null
+            else name to (json.optJSONObject("arguments") ?: JSONObject())
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Убирает разметку tool_call из текста для отображения пользователю. */
+    fun stripToolMarkup(text: String): String =
+        text.replace(Regex("<tool_call>[\\s\\S]*?</tool_call>"), "").trim()
+
+    /** Собирает ChatML-промпт из истории сообщений (как шаблон Qwen2.5). */
+    fun buildChatMlPrompt(messages: JSONArray, maxMessages: Int = 12, toolsEnabled: Boolean = false): String {
+        val sb = StringBuilder()
+        sb.append("<|im_start|>system\nТы полезный ассистент. Отвечай на языке пользователя.")
+        if (toolsEnabled) sb.append(TOOLS_PROMPT)
+        sb.append("<|im_end|>\n")
+        val start = maxOf(0, messages.length() - maxMessages)
+        for (i in start until messages.length()) {
+            val m: JSONObject = messages.getJSONObject(i)
+            when (m.optString("role")) {
+                "user", "assistant" -> sb.append("<|im_start|>").append(m.optString("role")).append('\n')
+                    .append(m.optString("content")).append("<|im_end|>\n")
+                "tool" -> sb.append("<|im_start|>user\n<tool_response>\n")
+                    .append(m.optString("content")).append("\n</tool_response><|im_end|>\n")
+            }
+        }
+        sb.append("<|im_start|>assistant\n")
+        return sb.toString()
+    }
+}

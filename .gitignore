@@ -3,3 +3,13 @@ dist/
 *.wixobj
 *.wixpdb
 *.log
+DimoboxOllamaAndroid/llama-cpp-src/
+DimoboxOllamaAndroid/build/
+DimoboxOllamaAndroid/.gradle/
+*.apk
+*.gguf
+dimobox-ollama-*.png
+dimobox-ollama-*.json
+dimobox-ollama-*.xml
+dimobox-ollama-*-artifact/
+DimoboxOllamaAndroid/local.properties

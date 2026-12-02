@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dimobox Ollama</string>
+    <string name="settings">Настройки</string>
+    <string name="server_url">Адрес сервера Ollama</string>
+    <string name="server_hint">http://192.168.1.10:11434</string>
+    <string name="save">Сохранить</string>
+    <string name="cancel">Отмена</string>
+    <string name="send">Отправить</string>
+    <string name="stop">Стоп</string>
+    <string name="input_hint">Сообщение…</string>
+    <string name="thinking">Думаю…</string>
+    <string name="no_models">Модели не найдены. Проверьте адрес сервера и что Ollama запущена.</string>
+    <string name="connect_error">Не удалось подключиться к серверу</string>
+    <string name="choose_model">Выберите модель</string>
+    <string name="copied">Скопировано</string>
+    <string name="server_saved">Адрес сохранён. Обновляю список моделей…</string>
+    <string name="server_help">Укажите IP компьютера, где запущена Ollama. Телефон и ПК должны быть в одной сети Wi‑Fi. На ПК может понадобиться запуск Ollama с OLLAMA_HOST=0.0.0.0.</string>
+    <string name="empty_chat">Напишите первое сообщение — ответит локальная модель с вашего ПК.</string>
+    <string name="sessions">Чаты</string>
+    <string name="new_chat">Новый чат</string>
+    <string name="attach">Прикрепить</string>
+    <string name="attach_photo">Фото из галереи</string>
+    <string name="attach_camera">Снять на камеру</string>
+    <string name="attach_file">Файл</string>
+    <string name="local_mode">Локальный режим (модель на телефоне)</string>
+    <string name="local_download">Локальные модели…</string>
+    <string name="local_none">Локальных моделей пока нет</string>
+    <string name="local_no_model">модель не выбрана</string>
+    <string name="local_loading">Загружаю модель в память…</string>
+    <string name="local_active">Локальный режим</string>
+    <string name="local_downloading">Скачивается модель:</string>
+    <string name="use">Использовать</string>
+    <string name="camera_error">Не удалось сделать фото</string>
+    <string name="voice">Голосовой ввод</string>
+    <string name="listening">Слушаю…</string>
+    <string name="voice_unavailable">Распознавание речи недоступно на этом устройстве</string>
+    <string name="mic_permission">Для голосового ввода нужен доступ к микрофону</string>
+    <string name="stopped">Остановлено пользователем</string>
+    <string name="delete_chat">Удалить этот чат?</string>
+    <string name="delete">Удалить</string>
+    <string name="download_vision">Скачать модель со зрением</string>
+    <string name="downloading_model">Скачивается модель…</string>
+    <string name="tool_working">Инструмент: </string>
+    <string name="attached_count">Вложений: </string>
+    <string name="remove">Убрать</string>
+</resources>
