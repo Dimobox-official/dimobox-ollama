@@ -118,4 +118,7 @@
     <string name="file_ask_prefix">Tell me what is in this file: </string>
     <string name="file_saved">Saved: %1$s</string>
     <string name="no_app_to_open">No app can open this file</string>
+    <string name="battery_button">Battery: disable restrictions</string>
+    <string name="battery_hint">Under heavy load Android may kill the process. It is recommended to disable battery optimization for Dimobox.</string>
+    <string name="battery_ok">Restrictions already disabled</string>
 </resources>

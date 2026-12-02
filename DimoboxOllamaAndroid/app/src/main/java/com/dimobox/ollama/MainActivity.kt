@@ -363,6 +363,10 @@ class MainActivity : AppCompatActivity() {
             text = getString(R.string.advanced_button)
             setOnClickListener { showAdvancedDialog() }
         }
+        val batteryButton = Button(this).apply {
+            text = getString(R.string.battery_button)
+            setOnClickListener { requestBatteryWhitelist() }
+        }
         layout.addView(input)
         layout.addView(localCheck)
         layout.addView(localInfo)
@@ -373,6 +377,7 @@ class MainActivity : AppCompatActivity() {
         layout.addView(terminalButton)
         layout.addView(adbButton)
         layout.addView(advancedButton)
+        layout.addView(batteryButton)
         AlertDialog.Builder(this)
             .setTitle(R.string.server_url)
             .setMessage(R.string.server_help)
@@ -385,6 +390,29 @@ class MainActivity : AppCompatActivity() {
                 if (!localMode) loadModels()
             }
             .setNeutralButton(R.string.download_vision) { _, _ -> showVisionModelChoices() }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun requestBatteryWhitelist() {
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        if (pm.isIgnoringBatteryOptimizations(packageName)) {
+            Toast.makeText(this, R.string.battery_ok, Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setMessage(R.string.battery_hint)
+            .setPositiveButton(R.string.battery_button) { _, _ ->
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = android.net.Uri.parse("package:$packageName")
+                    })
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    } catch (_: Exception) { }
+                }
+            }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }

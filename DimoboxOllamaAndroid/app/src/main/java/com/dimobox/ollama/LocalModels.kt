@@ -205,6 +205,8 @@ object LocalModels {
         "- adb_exec(host: string, command: string, port: number = 5555) — выполнить shell-команду на ДРУГОМ Android-устройстве по Wi-Fi ADB (на целевом включён adb tcpip 5555; при первом подключении там нужно подтвердить «Разрешить отладку?»);\n" +
         "- adb_install(host: string, path: string, port: number = 5555) — установить APK с этого телефона на другое устройство по Wi-Fi ADB. Старые APK ставятся с обходом блокировки targetSdk (--bypass-low-target-sdk-block).\n" +
         "- adb_screenshot(host: string, port: number = 5555) — ЦВЕТНОЙ скриншот экрана другого устройства по Wi-Fi ADB. Приходит тебе как изображение (если у модели есть зрение): оценивай цвета, верстку, недочёты, чини код, пересобирай APK и тестируй снова — полный цикл разработки.\n" +
+        "- apk_inspect(path: string) — инспекция APK ПЕРЕД установкой: разрешения, компоненты, SDK (через aapt в Termux).\n" +
+        "ПРАВИЛА БЕЗОПАСНОСТИ ТЕСТОВЫХ APK: 1) перед установкой ЛЮБОГО неизвестного APK сначала сделай apk_inspect и доложи пользователю разрешения — опасные (SMS, контакты, accessibility, device admin) подчеркни; 2) без явного согласия пользователя не устанавливай подозрительные APK; 3) на устройстве с root тестовые APK ставь в ИЗОЛИРОВАННЫЙ профиль: adb_exec/shell_exec «pm create-user testbox», узнай id из «pm list users», установка «pm install --user <id> приложение.apk», удаление всей песочницы разом «pm remove-user <id>» — данные основной системы недоступны приложению; 4) без root полной изоляции нет — так и говори пользователю; 5) после тестов удаляй APK и временные файлы.\n" +
         "- draw(svg: string, title: string) — сохранить чертёж/диаграмму/график функции/геометрическую фигуру как SVG-файл (полный SVG-код). Для точных графиков можно делать PNG через Python/matplotlib в Termux (shell_exec);\n" +
         "- video_frames(path: string, frames: number = 6) — разобрать видео на кадры (ffmpeg в Termux). Кадры приходят тебе как изображения, если у модели есть зрение;\n" +
         "- transcribe_audio(path: string, language: string = \"ru\") — расшифровать речь из аудио/видео в текст через whisper в Termux (офлайн после установки).\n" +
@@ -240,7 +242,7 @@ object LocalModels {
         "shell_exec",
         "phone_screen", "phone_tap", "phone_swipe", "phone_type", "phone_key", "phone_app",
         "adb_exec", "adb_install", "adb_screenshot",
-        "draw", "video_frames", "transcribe_audio"
+        "draw", "video_frames", "transcribe_audio", "apk_inspect"
     )
 
     private fun parseCallJson(raw: String): Pair<String, JSONObject>? {

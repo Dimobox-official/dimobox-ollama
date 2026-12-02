@@ -24,7 +24,35 @@ object MediaTools {
         "draw" -> draw(args)
         "video_frames" -> videoFrames(args)
         "transcribe_audio" -> transcribeAudio(args)
+        "apk_inspect" -> apkInspect(args)
         else -> "Неизвестный инструмент: $name"
+    }
+
+    /** Инспекция APK перед установкой: разрешения, компоненты, SDK. Через aapt в Termux. */
+    private fun apkInspect(args: JSONObject): String {
+        val path = args.optString("path")
+        val f = File(path)
+        if (path.isBlank() || !f.isFile) return "APK не найден: $path"
+        val ctx = appContext ?: return "Нет контекста приложения."
+        if (!TermuxBridge.isInstalled(ctx)) {
+            return "Для инспекции APK нужен Termux (пакет aapt). Установи Termux или проверяй APK на ПК."
+        }
+        val check = try {
+            ShellTools.execute("shell_exec", JSONObject().put("command", "command -v aapt && echo AAPT_OK").put("timeout_sec", 60))
+        } catch (_: Exception) { "" }
+        if (!check.contains("AAPT_OK")) {
+            return "aapt не найден в Termux. Установи через shell_exec: pkg install -y aapt — и вызови apk_inspect снова."
+        }
+        val q = shQuote(path)
+        val cmd = "aapt dump badging $q 2>/dev/null | grep -E \"^(package|application-label|sdkVersion|targetSdkVersion|uses-permission|launchable-activity)\" | head -60"
+        val out = try {
+            ShellTools.execute("shell_exec", JSONObject().put("command", cmd).put("timeout_sec", 120))
+        } catch (e: Exception) {
+            return "Ошибка инспекции: ${e.message}"
+        }
+        return "Инспекция ${f.name} (${f.length() / 1024} КБ):\n$out\n" +
+            "ОЦЕНИ разрешения: опасные (SMS, контакты, accessibility, device admin, запись звонков) — " +
+            "обязательно предупреди пользователя ДО установки. Подозрительные APK не ставь без явного «да»."
     }
 
     // ---------- draw: сохранение SVG-чертежа ----------

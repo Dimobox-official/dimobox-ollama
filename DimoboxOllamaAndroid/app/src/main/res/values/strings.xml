@@ -118,4 +118,7 @@
     <string name="file_ask_prefix">Расскажи, что в этом файле: </string>
     <string name="file_saved">Сохранено: %1$s</string>
     <string name="no_app_to_open">Нет приложения для открытия этого файла</string>
+    <string name="battery_button">Батарея: отключить ограничения</string>
+    <string name="battery_hint">При большой нагрузке Android может убить процесс. Рекомендуется отключить оптимизацию батареи для Dimobox.</string>
+    <string name="battery_ok">Ограничения уже отключены</string>
 </resources>
