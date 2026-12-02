@@ -101,6 +101,26 @@ object PluginTools {
 
     fun all(): List<Plugin> = plugins
 
+    /**
+     * Проверяет JSON-файл плагина. Возвращает null, если всё в порядке,
+     * или текст ошибки — агент показывает её и исправляет файл.
+     */
+    fun validate(file: File): String? {
+        val j = try {
+            JSONObject(file.readText())
+        } catch (e: Exception) {
+            return "JSON не читается: ${e.message}"
+        }
+        val name = j.optString("name").trim()
+        if (name.isBlank()) return "нет поля \"name\""
+        if (!name.matches(Regex("[a-z0-9_]+"))) return "поле \"name\" должно быть из a-z, 0-9 и _"
+        val type = j.optString("type", "http")
+        if (type != "http" && type != "prompt") return "поле \"type\" должно быть http или prompt"
+        if (type == "http" && j.optString("url").isBlank()) return "для http-плагина нужно поле \"url\""
+        if (type == "prompt" && j.optString("prompt").isBlank()) return "для prompt-плагина нужно поле \"prompt\""
+        return null
+    }
+
     fun isEnabled(name: String): Boolean = enabled.contains(name)
 
     fun setEnabled(name: String, value: Boolean) {

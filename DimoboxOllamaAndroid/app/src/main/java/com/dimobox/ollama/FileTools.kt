@@ -147,7 +147,14 @@ object FileTools {
         }
         file.writeText(content)
         if (path.trim().removePrefix("/").startsWith("plugins/") && file.extension == "json") {
-            try { onPluginWritten?.invoke(file) } catch (_: Exception) {}
+            val problem = PluginTools.validate(file)
+            if (problem == null) {
+                try { onPluginWritten?.invoke(file) } catch (_: Exception) {}
+                return "Файл записан: $path (${content.length} символов).$backup " +
+                    "Плагин валиден — приложение спросит пользователя, подключить ли его."
+            }
+            return "Файл записан: $path (${content.length} символов).$backup " +
+                "ВНИМАНИЕ: плагин не пройдёт проверку — $problem. Исправь файл через fs_write!"
         }
         return "Файл записан: $path (${content.length} символов).$backup"
     }
