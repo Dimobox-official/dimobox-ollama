@@ -121,4 +121,6 @@
     <string name="battery_button">Battery: disable restrictions</string>
     <string name="battery_hint">Under heavy load Android may kill the process. It is recommended to disable battery optimization for Dimobox.</string>
     <string name="battery_ok">Restrictions already disabled</string>
+    <string name="about_author">Author: Dimobox
+Version %1$s · Source code: github.com/Dimobox-official/dimobox-ollama</string>
 </resources>

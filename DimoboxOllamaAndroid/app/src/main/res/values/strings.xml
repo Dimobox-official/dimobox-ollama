@@ -121,4 +121,6 @@
     <string name="battery_button">Батарея: отключить ограничения</string>
     <string name="battery_hint">При большой нагрузке Android может убить процесс. Рекомендуется отключить оптимизацию батареи для Dimobox.</string>
     <string name="battery_ok">Ограничения уже отключены</string>
+    <string name="about_author">Автор: Dimobox
+Версия %1$s · Исходный код: github.com/Dimobox-official/dimobox-ollama</string>
 </resources>

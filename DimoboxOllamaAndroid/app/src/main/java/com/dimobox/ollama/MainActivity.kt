@@ -378,6 +378,13 @@ class MainActivity : AppCompatActivity() {
         layout.addView(adbButton)
         layout.addView(advancedButton)
         layout.addView(batteryButton)
+        val aboutInfo = TextView(this).apply {
+            text = getString(R.string.about_author, packageManager.getPackageInfo(packageName, 0).versionName)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.dimobox_muted))
+            textSize = 12f
+            setPadding(0, 20, 0, 0)
+        }
+        layout.addView(aboutInfo)
         AlertDialog.Builder(this)
             .setTitle(R.string.server_url)
             .setMessage(R.string.server_help)
