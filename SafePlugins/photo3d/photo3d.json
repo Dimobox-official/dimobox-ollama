@@ -1,0 +1,12 @@
+{
+  "name": "photo3d",
+  "title": "Фото → 3D-модель (TripoSR)",
+  "type": "http",
+  "method": "POST",
+  "url": "http://127.0.0.1:8321/generate",
+  "body": "{\"image_path\": \"{image_path}\"}",
+  "description": "Generate a 3D model (GLB mesh) from a photo using the local TripoSR server. Pass the absolute path to an image file. Returns the path to the generated .glb file. Requires the local photo3d server running (see README).",
+  "args": [
+    {"name": "image_path", "description": "Absolute path to the source photo (png/jpg) on this PC"}
+  ]
+}
