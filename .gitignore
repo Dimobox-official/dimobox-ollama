@@ -14,3 +14,4 @@ dimobox-ollama-*.xml
 dimobox-ollama-*-artifact/
 DimoboxOllamaAndroid/local.properties
 *.aab
+store-mods/
