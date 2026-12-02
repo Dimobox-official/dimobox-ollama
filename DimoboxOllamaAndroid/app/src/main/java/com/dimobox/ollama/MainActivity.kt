@@ -110,6 +110,56 @@ class MainActivity : AppCompatActivity() {
         cameraPhotoPath = null
     }
 
+    // Запрос разрешения Termux RUN_COMMAND при включении Termux-режима.
+    private val requestTermuxPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                prefs.edit().putBoolean("shell_termux", true).apply()
+                statusText.text = getString(R.string.shell_termux_granted)
+                maybeRunTermuxSetupStorage()
+            } else {
+                prefs.edit().putBoolean("shell_termux", false).apply()
+                statusText.text = getString(R.string.shell_termux_denied)
+            }
+        }
+
+    // Просит Termux один раз выполнить termux-setup-storage — доступ к памяти телефона
+    // (~/storage/shared, ~/storage/downloads и т.д. внутри Termux).
+    private fun maybeRunTermuxSetupStorage() {
+        if (prefs.getBoolean("termux_storage_setup_done", false)) return
+        if (!TermuxBridge.isInstalled(this) || !TermuxBridge.permissionGranted(this)) return
+        prefs.edit().putBoolean("termux_storage_setup_done", true).apply()
+        Thread {
+            // Покажет системный диалог «Разрешить Termux доступ к файлам».
+            TermuxBridge.execute(this, "termux-setup-storage; echo STORAGE_OK", 90)
+        }.start()
+    }
+
+    // Выбор APK для установки на другое устройство через ADB по Wi-Fi.
+    private var adbInstallTarget: Pair<String, Int>? = null
+    private val pickApkForAdb = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val target = adbInstallTarget ?: return@registerForActivityResult
+        uri ?: return@registerForActivityResult
+        busy = true
+        statusText.text = getString(R.string.adb_working)
+        Thread {
+            val result = try {
+                val tmp = java.io.File(cacheDir, "adb-install.apk")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    tmp.outputStream().use { output -> input.copyTo(output) }
+                } ?: throw RuntimeException("Не удалось открыть APK")
+                AdbTools.installApk(target.first, target.second, tmp.absolutePath)
+            } catch (e: Exception) {
+                "ADB: " + (e.message ?: e.javaClass.simpleName)
+            }
+            ui.post {
+                busy = false
+                statusText.text = getString(R.string.adb_done)
+                showTextDialog(getString(R.string.adb_title), result)
+            }
+        }.start()
+    }
+
     // Импорт своей .gguf-модели из хранилища (USB/флешка) — интернет не нужен.
     private val importModel = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@registerForActivityResult
@@ -167,6 +217,8 @@ class MainActivity : AppCompatActivity() {
         WebTools.downloadDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
         FileTools.init(this)
         PluginTools.init(this)
+        ShellTools.init(this)
+        AdbTools.init(this)
         AgentBrowser.init(this, findViewById(R.id.agentBrowser))
 
         store = SessionStore(this)
@@ -295,6 +347,16 @@ class MainActivity : AppCompatActivity() {
             text = getString(R.string.plugins_button) + " (" + active + "/" + PluginTools.all().size + ")"
             setOnClickListener { showPluginsDialog() }
         }
+        val terminalButton = Button(this).apply {
+            text = getString(R.string.terminal_button)
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, TerminalActivity::class.java))
+            }
+        }
+        val adbButton = Button(this).apply {
+            text = getString(R.string.adb_button)
+            setOnClickListener { showAdbDialog() }
+        }
         val advancedButton = Button(this).apply {
             text = getString(R.string.advanced_button)
             setOnClickListener { showAdvancedDialog() }
@@ -306,6 +368,8 @@ class MainActivity : AppCompatActivity() {
         layout.addView(autopilotInfo)
         layout.addView(autopilotButton)
         layout.addView(pluginsButton)
+        layout.addView(terminalButton)
+        layout.addView(adbButton)
         layout.addView(advancedButton)
         AlertDialog.Builder(this)
             .setTitle(R.string.server_url)
@@ -342,6 +406,31 @@ class MainActivity : AppCompatActivity() {
         val (_, ctxField) = field(getString(R.string.advanced_ctx), ctxSize)
         val (_, roundsField) = field(getString(R.string.advanced_rounds), agentRounds)
         val (_, tokensField) = field(getString(R.string.advanced_tokens), maxTokens)
+        val shellCheck = android.widget.CheckBox(this).apply {
+            text = getString(R.string.shell_enabled)
+            isChecked = prefs.getBoolean("shell_enabled", true)
+        }
+        val rootCheck = android.widget.CheckBox(this).apply {
+            text = getString(R.string.shell_root)
+            isChecked = prefs.getBoolean("shell_root", false)
+        }
+        val termuxInstalled = TermuxBridge.isInstalled(this)
+        val termuxCheck = android.widget.CheckBox(this).apply {
+            text = getString(R.string.shell_termux)
+            isChecked = prefs.getBoolean("shell_termux", true)
+            isEnabled = termuxInstalled
+        }
+        val termuxInfo = TextView(this).apply {
+            textSize = 12f
+            text = getString(
+                if (termuxInstalled) R.string.shell_termux_status_ok
+                else R.string.shell_termux_status_missing
+            )
+        }
+        layout.addView(shellCheck)
+        layout.addView(rootCheck)
+        layout.addView(termuxCheck)
+        layout.addView(termuxInfo)
         AlertDialog.Builder(this)
             .setTitle(R.string.advanced_button)
             .setView(layout)
@@ -349,6 +438,33 @@ class MainActivity : AppCompatActivity() {
                 ctxSize = ctxField.text.toString().toIntOrNull()?.coerceIn(512, 32768) ?: 2048
                 agentRounds = roundsField.text.toString().toIntOrNull()?.coerceIn(1, 64) ?: 8
                 maxTokens = tokensField.text.toString().toIntOrNull()?.coerceIn(128, 8192) ?: 1024
+                prefs.edit().putBoolean("shell_enabled", shellCheck.isChecked).apply()
+                if (termuxCheck.isChecked) {
+                    if (termuxInstalled && !TermuxBridge.permissionGranted(this)) {
+                        requestTermuxPermission.launch(TermuxBridge.PERMISSION_RUN_COMMAND)
+                    } else {
+                        prefs.edit().putBoolean("shell_termux", true).apply()
+                        maybeRunTermuxSetupStorage()
+                    }
+                } else {
+                    prefs.edit().putBoolean("shell_termux", false).apply()
+                }
+                if (rootCheck.isChecked && !prefs.getBoolean("shell_root", false)) {
+                    if (ShellTools.suAvailable()) {
+                        AlertDialog.Builder(this)
+                            .setTitle(R.string.shell_root)
+                            .setMessage(R.string.shell_root_warning)
+                            .setPositiveButton(R.string.large_file_yes) { _, _ ->
+                                prefs.edit().putBoolean("shell_root", true).apply()
+                            }
+                            .setNegativeButton(R.string.cancel, null)
+                            .show()
+                    } else {
+                        statusText.text = getString(R.string.shell_root_missing)
+                    }
+                } else if (!rootCheck.isChecked) {
+                    prefs.edit().putBoolean("shell_root", false).apply()
+                }
                 // Контекст применяется при следующей загрузке модели.
                 if (llmHandle != 0L) {
                     LlamaBridge.nativeFree(llmHandle)
@@ -444,6 +560,136 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     downloadLocalModel(info)
                 }
+            }
+            .setNeutralButton(R.string.store_button) { _, _ -> showModelStore() }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** Магазин моделей: каталог из репозитория + загрузка по своей ссылке. */
+    private fun showModelStore() {
+        statusText.text = getString(R.string.store_loading)
+        Thread {
+            val remote = LocalModels.fetchCatalog()
+            val known = LocalModels.allLocal(this).map { it.fileName }.toSet()
+            val entries = remote.filter { it.fileName !in known }
+            ui.post {
+                statusText.text = ""
+                if (entries.isEmpty()) {
+                    statusText.text = getString(R.string.store_empty)
+                }
+                val items = (entries.map { it.title + " (~" + it.sizeMb + " МБ)" } +
+                    getString(R.string.store_custom_url)).toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.store_title)
+                    .setItems(items) { _, which ->
+                        if (which == entries.size) {
+                            showCustomModelUrlDialog()
+                            return@setItems
+                        }
+                        downloadLocalModel(entries[which])
+                    }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
+            }
+        }.start()
+    }
+
+    /** Скачивание своей .gguf по прямой ссылке (например, с Hugging Face). */
+    private fun showCustomModelUrlDialog() {
+        val input = EditText(this).apply {
+            hint = "https://huggingface.co/…/model.gguf"
+            setSingleLine()
+        }
+        val pad = LinearLayout(this).apply {
+            setPadding(48, 16, 48, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.store_custom_url)
+            .setView(pad)
+            .setPositiveButton(R.string.store_download) { _, _ ->
+                val url = input.text.toString().trim()
+                val fileName = url.substringAfterLast('/').substringBefore('?')
+                if (!url.startsWith("http") || !fileName.endsWith(".gguf", true)) {
+                    statusText.text = getString(R.string.store_invalid_url)
+                    return@setPositiveButton
+                }
+                downloadLocalModel(LocalModels.ModelInfo(fileName, fileName, url, 0))
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** Диалог с длинным текстом (результат команды, вывод ADB). */
+    private fun showTextDialog(title: String, text: String) {
+        val view = TextView(this).apply {
+            this.text = text
+            textSize = 13f
+            setTextIsSelectable(true)
+            setPadding(40, 24, 40, 8)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(ScrollView(this).apply { addView(view) })
+            .setPositiveButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** ADB по Wi-Fi: команды и установка APK на другое устройство + инструкция по сопряжению. */
+    private fun showAdbDialog() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 0)
+        }
+        val hostField = EditText(this).apply {
+            hint = getString(R.string.adb_host_hint)
+            setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+        }
+        val portField = EditText(this).apply {
+            setText("5555")
+            setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        val cmdField = EditText(this).apply {
+            hint = getString(R.string.adb_command_hint)
+            setSingleLine()
+        }
+        val help = TextView(this).apply {
+            text = getString(R.string.adb_instructions)
+            textSize = 12f
+            setPadding(0, 24, 0, 0)
+        }
+        layout.addView(hostField)
+        layout.addView(portField)
+        layout.addView(cmdField)
+        layout.addView(help)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.adb_title)
+            .setView(ScrollView(this).apply { addView(layout) })
+            .setPositiveButton(R.string.adb_run) { _, _ ->
+                val host = hostField.text.toString().trim()
+                val port = portField.text.toString().toIntOrNull()?.coerceIn(1, 65535) ?: 5555
+                val cmd = cmdField.text.toString().trim()
+                if (host.isEmpty() || cmd.isEmpty()) return@setPositiveButton
+                busy = true
+                statusText.text = getString(R.string.adb_working)
+                Thread {
+                    val result = AdbTools.shell(host, port, cmd, null, 120)
+                    ui.post {
+                        busy = false
+                        statusText.text = getString(R.string.adb_done)
+                        showTextDialog(getString(R.string.adb_title), result)
+                    }
+                }.start()
+            }
+            .setNeutralButton(R.string.adb_install) { _, _ ->
+                val host = hostField.text.toString().trim()
+                val port = portField.text.toString().toIntOrNull()?.coerceIn(1, 65535) ?: 5555
+                if (host.isEmpty()) return@setNeutralButton
+                adbInstallTarget = host to port
+                pickApkForAdb.launch("*/*")
             }
             .setNegativeButton(R.string.cancel, null)
             .show()

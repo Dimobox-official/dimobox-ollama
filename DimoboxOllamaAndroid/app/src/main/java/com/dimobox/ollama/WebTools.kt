@@ -24,6 +24,8 @@ object WebTools {
         name.startsWith("browser_") -> AgentBrowser.execute(name, args)
         name.startsWith("phone_") -> PhoneAgentService.execute(name, args)
         name.startsWith("plugin_") -> PluginTools.execute(name, args)
+        name.startsWith("shell_") -> ShellTools.execute(name, args)
+        name.startsWith("adb_") -> AdbTools.execute(name, args)
         else -> "Неизвестный инструмент: $name"
     }
 

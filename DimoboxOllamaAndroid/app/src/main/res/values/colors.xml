@@ -9,4 +9,5 @@
     <color name="dimobox_accent_dark">#FF4A63C8</color>
     <color name="dimobox_user_bubble">#FF3A5BD9</color>
     <color name="dimobox_assistant_bubble">#FF2F3342</color>
+    <color name="ic_launcher_background">#FF3A5BD9</color>
 </resources>

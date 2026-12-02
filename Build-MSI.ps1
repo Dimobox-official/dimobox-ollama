@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$WixBin = (Join-Path $PSScriptRoot '.tools\wix')
 )
 

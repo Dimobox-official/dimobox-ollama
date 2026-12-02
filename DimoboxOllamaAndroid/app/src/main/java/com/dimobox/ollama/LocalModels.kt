@@ -86,6 +86,37 @@ object LocalModels {
     fun pathOf(context: Context, info: ModelInfo): String =
         File(modelsDir(context), info.fileName).absolutePath
 
+    const val CATALOG_URL =
+        "https://raw.githubusercontent.com/Dimobox-official/dimobox-ollama/main/models.json"
+
+    /** Магазин моделей: удалённый каталог из репозитория (раздел gguf). Пустой список при ошибке сети. */
+    fun fetchCatalog(): List<ModelInfo> {
+        return try {
+            val conn = URL(CATALOG_URL).openConnection() as HttpURLConnection
+            conn.connectTimeout = 10000
+            conn.readTimeout = 20000
+            conn.setRequestProperty("User-Agent", "DimoboxOllamaAndroid/1.6")
+            val text = conn.inputStream.bufferedReader().readText()
+            conn.disconnect()
+            val arr = JSONObject(text).getJSONArray("gguf")
+            val out = mutableListOf<ModelInfo>()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                out.add(
+                    ModelInfo(
+                        o.getString("title"),
+                        o.getString("file"),
+                        o.getString("url"),
+                        o.optInt("size_mb", 0)
+                    )
+                )
+            }
+            out
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     /** Скачивает модель с прогрессом; бросает исключение при ошибке/отмене. */
     fun download(context: Context, info: ModelInfo, cancelled: AtomicBoolean, onProgress: (Long, Long) -> Unit) {
         val target = File(modelsDir(context), info.fileName)
@@ -137,12 +168,20 @@ object LocalModels {
         "- fs_list(path: string) — список файлов в рабочей папке на телефоне;\n" +
         "- fs_read(path: string) — прочитать файл;\n" +
         "- fs_write(path: string, content: string) — записать/изменить файл (создаётся резервная копия .bak). Используй для редактирования кода.\n" +
+        "- fs_append(path: string, content: string) — дописать в конец файла;\n" +
+        "- fs_delete(path: string) — удалить файл или папку;\n" +
+        "- fs_move(from: string, to: string) — переместить/переименовать;\n" +
+        "- fs_export(path: string) — скопировать файл в Загрузки телефона (виден файловым менеджерам);\n" +
+        "- shell_exec(command: string, timeout_sec: number) — выполнить shell-команду. Если включён Termux-режим — полный Linux (bash, python3, git, clang, nodejs; пакеты ставятся через pkg install; Ubuntu: proot-distro install ubuntu, затем команды вида proot-distro login ubuntu -- <команда>). Иначе — песочница toybox (ls, cat, cp, grep, find, curl и др.). Рабочая папка — workspace;\n" +
+        "В приложении есть видимое окно «Терминал» (TerminalActivity): пользователь видит там команды и вывод. Ты можешь управлять им через автопилот (phone_tap/phone_type) так же, как любым экраном.\n" +
         "- phone_screen() — снять слепок экрана телефона: список элементов с координатами (нужен автопилот);\n" +
         "- phone_tap(x: number, y: number) — нажать на экран в точке (x, y) из слепка;\n" +
         "- phone_swipe(x1: number, y1: number, x2: number, y2: number) — свайп по экрану;\n" +
         "- phone_type(text: string) — ввести текст в активное поле;\n" +
         "- phone_key(key: back|home|recents) — системная кнопка;\n" +
-        "- phone_app(query: string) — открыть приложение по названию.\n"
+        "- phone_app(query: string) — открыть приложение по названию.\n" +
+        "- adb_exec(host: string, command: string, port: number = 5555) — выполнить shell-команду на ДРУГОМ Android-устройстве по Wi-Fi ADB (на целевом включён adb tcpip 5555; при первом подключении там нужно подтвердить «Разрешить отладку?»);\n" +
+        "- adb_install(host: string, path: string, port: number = 5555) — установить APK с этого телефона на другое устройство по Wi-Fi ADB. Старые APK ставятся с обходом блокировки targetSdk (--bypass-low-target-sdk-block).\n"
 
     private const val TOOLS_PROMPT_TAIL = "Пример:\n" +
         "Пользователь: создай файл hello.txt с текстом привет\n" +
@@ -169,8 +208,10 @@ object LocalModels {
     private val KNOWN_TOOLS = setOf(
         "web_search", "open_webpage", "download_file",
         "browser_open", "browser_read", "browser_scroll", "browser_links", "browser_click", "browser_download",
-        "fs_list", "fs_read", "fs_write",
-        "phone_screen", "phone_tap", "phone_swipe", "phone_type", "phone_key", "phone_app"
+        "fs_list", "fs_read", "fs_write", "fs_append", "fs_delete", "fs_move", "fs_export",
+        "shell_exec",
+        "phone_screen", "phone_tap", "phone_swipe", "phone_type", "phone_key", "phone_app",
+        "adb_exec", "adb_install"
     )
 
     private fun parseCallJson(raw: String): Pair<String, JSONObject>? {

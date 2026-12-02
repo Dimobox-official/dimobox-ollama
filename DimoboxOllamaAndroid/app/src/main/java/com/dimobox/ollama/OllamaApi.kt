@@ -74,6 +74,27 @@ object OllamaApi {
         .put(tool("fs_write", "Write a text file in the phone workspace (creates a .bak backup). Use for code editing.",
             JSONObject().put("path", JSONObject().put("type", "string").put("description", "Relative file path"))
                 .put("content", JSONObject().put("type", "string").put("description", "Full file content")), "path"))
+        .put(tool("fs_append", "Append text to a file in the phone workspace.",
+            JSONObject().put("path", JSONObject().put("type", "string"))
+                .put("content", JSONObject().put("type", "string")), "path"))
+        .put(tool("fs_delete", "Delete a file or folder in the phone workspace.",
+            JSONObject().put("path", JSONObject().put("type", "string")), "path"))
+        .put(tool("fs_move", "Move or rename a file in the phone workspace.",
+            JSONObject().put("from", JSONObject().put("type", "string"))
+                .put("to", JSONObject().put("type", "string")), "from"))
+        .put(tool("fs_export", "Copy a workspace file to the phone Downloads so any file manager can see it.",
+            JSONObject().put("path", JSONObject().put("type", "string")), "path"))
+        .put(tool("shell_exec", "Run one shell command. With Termux mode enabled it runs in full Linux (bash, python3, git, clang, nodejs; install packages via pkg install). Otherwise it runs in the app sandbox (toybox: ls, cat, cp, grep, find, curl...). Working dir is the workspace. Uses root only if the user enabled it and the device is rooted.",
+            JSONObject().put("command", JSONObject().put("type", "string").put("description", "Shell command line"))
+                .put("timeout_sec", JSONObject().put("type", "integer").put("description", "Optional timeout, max 600")), "command"))
+        .put(tool("adb_exec", "Run a shell command on ANOTHER Android device over Wi-Fi ADB (target must have wireless ADB on port 5555, e.g. 'adb tcpip 5555'; on first connect the target shows an Allow debugging dialog to accept). Useful to control a second phone/tablet.",
+            JSONObject().put("host", JSONObject().put("type", "string").put("description", "IP of the target device"))
+                .put("command", JSONObject().put("type", "string").put("description", "Shell command on the target"))
+                .put("port", JSONObject().put("type", "integer").put("description", "Optional, default 5555")), "host"))
+        .put(tool("adb_install", "Install an APK file from this phone onto ANOTHER Android device over Wi-Fi ADB (target on port 5555). Old APKs are installed with --bypass-low-target-sdk-block so legacy apps work on new Android.",
+            JSONObject().put("host", JSONObject().put("type", "string").put("description", "IP of the target device"))
+                .put("path", JSONObject().put("type", "string").put("description", "Path to the APK on this phone (workspace path allowed)"))
+                .put("port", JSONObject().put("type", "integer").put("description", "Optional, default 5555")), "host"))
         .put(tool("browser_open", "Open a page in the built-in browser on the phone screen and read its text.",
             JSONObject().put("url", JSONObject().put("type", "string").put("description", "Public URL")), "url"))
         .put(tool("browser_read", "Read the text of the current page in the built-in browser.",

@@ -8,8 +8,10 @@ import java.io.File
 object FileTools {
 
     private var workspace: File? = null
+    private var appContext: Context? = null
 
     fun init(context: Context) {
+        appContext = context.applicationContext
         workspace = File(context.filesDir, "workspace").apply { mkdirs() }
     }
 
@@ -29,7 +31,49 @@ object FileTools {
         "fs_list" -> list(args.optString("path", "."))
         "fs_read" -> read(args.optString("path"))
         "fs_write" -> write(args.optString("path"), args.optString("content"))
+        "fs_append" -> append(args.optString("path"), args.optString("content"))
+        "fs_delete" -> delete(args.optString("path"))
+        "fs_move" -> move(args.optString("from"), args.optString("to"))
+        "fs_export" -> export(args.optString("path"))
         else -> "Неизвестный инструмент: $name"
+    }
+
+    private fun append(path: String, content: String): String {
+        if (path.isBlank()) return "Пустой путь."
+        val file = resolve(path)
+        file.parentFile?.mkdirs()
+        file.appendText(content)
+        return "Дописано в $path (${file.length() / 1024} КБ всего)."
+    }
+
+    private fun delete(path: String): String {
+        if (path.isBlank()) return "Пустой путь."
+        val file = resolve(path)
+        if (!file.exists()) return "Не существует: $path"
+        val ok = if (file.isDirectory) file.deleteRecursively() else file.delete()
+        return if (ok) "Удалено: $path" else "Не удалось удалить: $path"
+    }
+
+    private fun move(from: String, to: String): String {
+        if (from.isBlank() || to.isBlank()) return "Нужны пути from и to."
+        val src = resolve(from)
+        val dst = resolve(to)
+        if (!src.exists()) return "Не существует: $from"
+        dst.parentFile?.mkdirs()
+        return if (src.renameTo(dst)) "Перемещено: $from → $to" else "Не удалось переместить $from"
+    }
+
+    /** Копирует файл из рабочей папки в загрузки приложения — виден любому файловому менеджеру. */
+    private fun export(path: String): String {
+        val file = resolve(path)
+        if (!file.exists() || file.isDirectory) return "Файл не найден: $path"
+        val ctx = appContext ?: return "Нет контекста."
+        val dir = ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+            ?: return "Папка загрузок недоступна."
+        dir.mkdirs()
+        val target = File(dir, file.name)
+        file.copyTo(target, overwrite = true)
+        return "Экспортировано: ${target.absolutePath} (${target.length() / 1024} КБ). Файл виден в любом файловом менеджере."
     }
 
     private fun list(path: String): String {
