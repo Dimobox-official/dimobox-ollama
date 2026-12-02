@@ -1,0 +1,7 @@
+{
+  "name": "windev",
+  "title": "WinDev: пишем .exe (mingw+Winlator)",
+  "type": "prompt",
+  "prompt": "Пользователь разрабатывает Windows-программы (.exe) прямо на этом Android-устройстве. Полный цикл: 1) Пиши код на C/C++ (WinAPI). 2) Собирай .exe кросс-компилятором mingw-w64 в Termux: если пакета нет — установи (pkg install mingw-w64 / tur-repo), компилируй примерно так: x86_64-w64-mingw32-gcc main.c -o app.exe (для GUI добавляй -mwindows). 3) Запускать и смотреть результат — через Winlator (Wine+Box64, установлен у пользователя): подскажи пользователю путь к .exe, он откроет его в Winlator, или используй автопилот/скриншоты экрана, чтобы увидеть окно программы самостоятельно. 4) Нашёл недочёт — правь код и пересобирай. Помни: .exe нельзя выполнить напрямую в Termux, только через Winlator. Проверяй код выхода компилятора и логи; ошибки чини сам. .NET/C# на этом устройстве недоступен — предлагай C/C++.",
+  "description": "Windows .exe development mode on Android: agent writes C/C++, cross-compiles with mingw-w64 in Termux, tests via Winlator and screenshots"
+}
