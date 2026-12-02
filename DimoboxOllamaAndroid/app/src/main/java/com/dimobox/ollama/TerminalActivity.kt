@@ -76,6 +76,11 @@ class TerminalActivity : AppCompatActivity() {
             isEnabled = useTermux
             setOnClickListener { installUbuntu() }
         }
+        val sdkButton = Button(this).apply {
+            text = getString(R.string.sdk_button)
+            isEnabled = useTermux
+            setOnClickListener { installAndroidSdk() }
+        }
         val adbButton = Button(this).apply {
             text = getString(R.string.adb_button)
             setOnClickListener { showAdbDialog() }
@@ -83,6 +88,7 @@ class TerminalActivity : AppCompatActivity() {
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(ubuntu, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(sdkButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(adbButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
         val root = LinearLayout(this).apply {
@@ -187,6 +193,25 @@ class TerminalActivity : AppCompatActivity() {
                     else R.string.terminal_ubuntu_fail
                 ) + "\n"
             )
+        }.start()
+    }
+
+    /** Среда сборки APK на телефоне: aapt2, d8, apksigner, JDK + скрипт build-apk (через Termux). */
+    private fun installAndroidSdk() {
+        if (busy) return
+        busy = true
+        append(getString(R.string.sdk_installing) + "\n")
+        Thread {
+            val url = "https://raw.githubusercontent.com/Dimobox-official/" +
+                "dimobox-ollama/main/DimoboxOllamaAndroid/sdk-on-phone/setup-android-sdk.sh"
+            val result = TermuxBridge.execute(
+                this,
+                "curl -sL $url -o /tmp/setup-sdk.sh && bash /tmp/setup-sdk.sh && echo SDK_READY || echo SDK_FAIL",
+                600L
+            )
+            busy = false
+            append(result + "\n")
+            if (result.contains("SDK_READY")) append(getString(R.string.sdk_done) + "\n")
         }.start()
     }
 

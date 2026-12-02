@@ -216,6 +216,7 @@ class MainActivity : AppCompatActivity() {
 
         WebTools.downloadDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
         FileTools.init(this)
+        FileTools.onPluginWritten = { file -> ui.post { askEnablePlugin(file) } }
         PluginTools.init(this)
         ShellTools.init(this)
         AdbTools.init(this)
@@ -470,6 +471,32 @@ class MainActivity : AppCompatActivity() {
                     LlamaBridge.nativeFree(llmHandle)
                     llmHandle = 0
                 }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** Диалог «Подключить плагин?» — появляется, когда агент создаёт файл plugins/*.json. */
+    private fun askEnablePlugin(file: java.io.File) {
+        if (isFinishing || isDestroyed) return
+        PluginTools.reload(this)
+        var name = file.nameWithoutExtension
+        var title = name
+        try {
+            val j = org.json.JSONObject(file.readText())
+            name = j.optString("name").trim().ifBlank { name }
+            title = j.optString("title").trim().ifBlank { name }
+        } catch (_: Exception) {
+            return // битый JSON — молча игнорируем, агент увидит ошибку при вызове
+        }
+        if (PluginTools.isEnabled(name)) return // уже подключён — не спрашиваем повторно
+        val pluginName = name
+        AlertDialog.Builder(this)
+            .setTitle(R.string.plugin_created_title)
+            .setMessage(getString(R.string.plugin_created_message, title))
+            .setPositiveButton(R.string.large_file_yes) { _, _ ->
+                PluginTools.setEnabled(pluginName, true)
+                Toast.makeText(this, getString(R.string.plugin_enabled_toast, title), Toast.LENGTH_LONG).show()
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
@@ -1157,6 +1184,13 @@ class MainActivity : AppCompatActivity() {
         val base = serverUrl
         // Снимок истории для запроса: фото кодируются в base64.
         val requestMessages = JSONArray()
+        requestMessages.put(
+            JSONObject().put("role", "system").put(
+                "content",
+                LocalModels.AGENT_PERSONA + "\n\n" + LocalModels.AGENT_CAPABILITIES +
+                    PluginTools.systemPromptAdditions()
+            )
+        )
         for (i in 0 until session.messages.length()) {
             val m = session.messages.getJSONObject(i)
             val role = m.optString("role")

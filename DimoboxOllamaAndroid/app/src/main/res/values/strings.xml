@@ -69,6 +69,12 @@
     <string name="shell_root_missing">На устройстве нет root (su не найден) — работает обычная песочница.</string>
     <string name="shell_termux">Termux-режим: полный Linux-терминал (bash, python, git, clang…)</string>
     <string name="shell_termux_status_ok">Termux найден. Доступ к памяти телефона запросится автоматически (или выполните в Терминале: termux-setup-storage). Если команд нет — включите allow-external-apps=true в ~/.termux/termux.properties.</string>
+    <string name="plugin_created_title">Плагин создан</string>
+    <string name="plugin_created_message">Агент создал плагин «%1$s». Подключить его сейчас? Позже это можно сделать в Настройки → Плагины.</string>
+    <string name="plugin_enabled_toast">Плагин «%1$s» подключён</string>
+    <string name="sdk_button">Android SDK (Termux)</string>
+    <string name="sdk_installing">Устанавливаю среду сборки APK в Termux (несколько минут, нужен интернет)…</string>
+    <string name="sdk_done">Среда сборки готова. Команда: build-apk &lt;папка_проекта&gt;</string>
     <string name="shell_termux_status_missing">Termux не установлен. Установите Termux (GitHub/F-Droid), запустите один раз — и режим станет доступен.</string>
     <string name="shell_termux_granted">Termux-режим включён: агент использует полный Linux-терминал.</string>
     <string name="shell_termux_denied">Разрешение Termux не выдано — агент работает в обычной песочнице.</string>

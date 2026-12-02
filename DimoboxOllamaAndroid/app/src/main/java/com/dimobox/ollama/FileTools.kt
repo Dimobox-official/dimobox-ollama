@@ -17,10 +17,25 @@ object FileTools {
 
     fun workspacePath(): String = workspace?.absolutePath ?: ""
 
-    /** Разрешает путь только внутри рабочей папки (защита от ../). */
+    /** Коллбек: агент записал .json в папку плагинов (для диалога «Подключить?»). Фоновый поток. */
+    @Volatile var onPluginWritten: ((java.io.File) -> Unit)? = null
+
+    /** Разрешает путь только внутри рабочей папки (защита от ../).
+     *  Спец-префикс "plugins/" — папка плагинов приложения: так агент создаёт свои плагины. */
     private fun resolve(path: String): File {
+        val clean = path.trim().removePrefix("/")
+        val ctx = appContext
+        if ((clean == "plugins" || clean.startsWith("plugins/")) && ctx != null) {
+            val root = PluginTools.pluginsDir(ctx)
+            val sub = clean.removePrefix("plugins").removePrefix("/")
+            val target = File(root, sub).canonicalFile
+            if (!target.path.startsWith(root.canonicalPath)) {
+                throw RuntimeException("Путь вне папки плагинов запрещён")
+            }
+            return target
+        }
         val root = workspace ?: throw RuntimeException("Рабочая папка не инициализирована")
-        val target = File(root, path.trim().removePrefix("/")).canonicalFile
+        val target = File(root, clean).canonicalFile
         if (!target.path.startsWith(root.canonicalPath)) {
             throw RuntimeException("Путь вне рабочей папки запрещён")
         }
@@ -131,6 +146,9 @@ object FileTools {
             backup = " Прежняя версия сохранена в ${file.name}.bak."
         }
         file.writeText(content)
+        if (path.trim().removePrefix("/").startsWith("plugins/") && file.extension == "json") {
+            try { onPluginWritten?.invoke(file) } catch (_: Exception) {}
+        }
         return "Файл записан: $path (${content.length} символов).$backup"
     }
 }

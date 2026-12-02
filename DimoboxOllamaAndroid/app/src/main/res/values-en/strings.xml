@@ -69,6 +69,12 @@
     <string name="shell_root_missing">No root on this device (su not found) — the regular sandbox is used.</string>
     <string name="shell_termux">Termux mode: full Linux terminal (bash, python, git, clang…)</string>
     <string name="shell_termux_status_ok">Termux found. Phone storage access will be requested automatically (or run in Terminal: termux-setup-storage). If commands fail — set allow-external-apps=true in ~/.termux/termux.properties.</string>
+    <string name="plugin_created_title">Plugin created</string>
+    <string name="plugin_created_message">The agent created the plugin “%1$s”. Enable it now? You can also do it later in Settings → Plugins.</string>
+    <string name="plugin_enabled_toast">Plugin “%1$s” enabled</string>
+    <string name="sdk_button">Android SDK (Termux)</string>
+    <string name="sdk_installing">Installing the APK build environment in Termux (a few minutes, internet required)…</string>
+    <string name="sdk_done">Build environment ready. Command: build-apk &lt;project_folder&gt;</string>
     <string name="shell_termux_status_missing">Termux is not installed. Install Termux (GitHub/F-Droid), launch it once — and the mode becomes available.</string>
     <string name="shell_termux_granted">Termux mode enabled: the agent uses the full Linux terminal.</string>
     <string name="shell_termux_denied">Termux permission not granted — the agent uses the regular sandbox.</string>
