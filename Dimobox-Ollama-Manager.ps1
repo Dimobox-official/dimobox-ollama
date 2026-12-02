@@ -30,6 +30,9 @@ $script:OllamaExe = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
 $script:ChatScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat.ps1'
 $script:ChatGuiScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat-GUI.ps1'
 $script:SettingsPath = Join-Path $env:LOCALAPPDATA 'Dimobox Ollama\settings.json'
+$script:Lang = 'ru'
+try { $earlySettings = Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json; if ([string]$earlySettings.UiLanguage -eq 'en') { $script:Lang = 'en' } } catch {}
+function MLoc([string]$Ru, [string]$En) { if ($script:Lang -eq 'en') { return $En }; return $Ru }
 $script:PluginRoot = Join-Path $env:LOCALAPPDATA 'Dimobox Ollama\plugins'
 $script:PluginCatalogUri = 'https://raw.githubusercontent.com/Dimobox-official/dimobox-ollama/main/plugins/index.json'
 $script:PluginCatalog = @()
@@ -407,12 +410,32 @@ $themeLabel.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
 $themeLabel.Anchor = 'Top,Right'
 $themeLabel.Font = (New-UiFont 9.5)
 $headerPanel.Controls.Add($themeLabel)
+$langBox = New-Object System.Windows.Forms.ComboBox
+$langBox.Size = New-Object System.Drawing.Size(130, 30)
+$langBox.Anchor = 'Top,Right'
+$langBox.DisplayMember = 'Name'
+$langBox.Font = (New-UiFont 10)
+[void]$langBox.Items.Add([pscustomobject]@{Name='Русский';Code='ru'})
+[void]$langBox.Items.Add([pscustomobject]@{Name='English';Code='en'})
+Register-UiComboBox $langBox
+$headerPanel.Controls.Add($langBox)
+$langLabel = New-Object System.Windows.Forms.Label
+$langLabel.Text = 'Язык'
+$langLabel.Size = New-Object System.Drawing.Size(46, 24)
+$langLabel.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+$langLabel.Anchor = 'Top,Right'
+$langLabel.Font = (New-UiFont 9.5)
+$headerPanel.Controls.Add($langLabel)
 $headerPanel.Add_SizeChanged({
  $themeBox.Location = New-Object System.Drawing.Point(($headerPanel.ClientSize.Width - 206), 18)
  $themeLabel.Location = New-Object System.Drawing.Point(($headerPanel.ClientSize.Width - 252), 21)
+ $langBox.Location = New-Object System.Drawing.Point(($headerPanel.ClientSize.Width - 392), 18)
+ $langLabel.Location = New-Object System.Drawing.Point(($headerPanel.ClientSize.Width - 442), 21)
 })
 $themeBox.Location = New-Object System.Drawing.Point(874, 18)
 $themeLabel.Location = New-Object System.Drawing.Point(828, 21)
+$langBox.Location = New-Object System.Drawing.Point(688, 18)
+$langLabel.Location = New-Object System.Drawing.Point(638, 21)
 $headerPanel.Add_Paint({
  $pen = New-Object System.Drawing.Pen($script:Ui.Border, 1)
  try { $_.Graphics.DrawLine($pen, 0, ($headerPanel.Height - 1), $headerPanel.Width, ($headerPanel.Height - 1)) } finally { $pen.Dispose() }
@@ -631,7 +654,9 @@ $gitCheck.Text = 'Разрешить команды Git и GitHub в проек�
 $desktopViewCheck = New-Object System.Windows.Forms.CheckBox
 $desktopViewCheck.Text = 'Постоянно разрешать снимок рабочего стола для локальной модели'
 $desktopControlCheck = New-Object System.Windows.Forms.CheckBox
-$desktopControlCheck.Text = 'Постоянно разрешать ИИ управлять мышью: перемещать, ЛКМ/ПКМ и колесо'
+$desktopControlCheck.Text = 'Постоянно разрешать ИИ управлять мышью: перемещать, перетаскивать, ЛКМ/ПКМ и колесо'
+$keyboardCheck = New-Object System.Windows.Forms.CheckBox
+$keyboardCheck.Text = 'Постоянно разрешать ИИ ввод с клавиатуры: печатать текст и нажимать сочетания клавиш'
 $sandboxRunCheck = New-Object System.Windows.Forms.CheckBox
 $sandboxRunCheck.Text = 'Разрешить запуск команд в отдельной Windows Sandbox (сеть выключена; отдельная папка)'
 $permissionNote = New-Object System.Windows.Forms.Label
@@ -654,6 +679,8 @@ $autopilotCheck = New-Object System.Windows.Forms.CheckBox
 $autopilotCheck.Text = 'Автопилот: ИИ сам запускает сандбокс, выполняет команды cmd/PowerShell и работает с GitHub без подтверждений'
 $hostShellCheck = New-Object System.Windows.Forms.CheckBox
 $hostShellCheck.Text = 'Разрешить ИИ выполнять команды cmd и PowerShell на этом ПК (без автопилота каждая команда спрашивает)'
+$elevatedCheck = New-Object System.Windows.Forms.CheckBox
+$elevatedCheck.Text = 'Разрешить действия нейросети от имени администратора (Windows каждый раз покажет запрос UAC)'
 $savePermissionsButton = New-Object System.Windows.Forms.Button
 $savePermissionsButton.Text = 'Сохранить разрешения'
 $savePermissionsButton.Size = New-Object System.Drawing.Size(270, 40)
@@ -666,7 +693,7 @@ $permissionsStatus = New-Object System.Windows.Forms.Label
 $permissionsStatus.Text = ''
 $allowAllNote = New-Object System.Windows.Forms.Label
 $allowAllNote.Text = 'Верхний переключатель включает или выключает сразу все пункты ниже и сохраняет их автоматически.'
-$allPermissionChecks = @($internetCheck, $projectReadCheck, $projectEditCheck, $gitCheck, $desktopViewCheck, $desktopControlCheck, $sandboxRunCheck, $autoApproveEditsCheck, $autoApproveCommitCheck, $autoApprovePushCheck, $autoApprovePublishCheck, $autoApprovePluginCheck, $autoApproveDeleteCheck, $autoApproveDownloadsCheck, $autopilotCheck, $hostShellCheck)
+$allPermissionChecks = @($internetCheck, $projectReadCheck, $projectEditCheck, $gitCheck, $desktopViewCheck, $desktopControlCheck, $keyboardCheck, $sandboxRunCheck, $autoApproveEditsCheck, $autoApproveCommitCheck, $autoApprovePushCheck, $autoApprovePublishCheck, $autoApprovePluginCheck, $autoApproveDeleteCheck, $autoApproveDownloadsCheck, $autopilotCheck, $hostShellCheck, $elevatedCheck)
 
 $permTable = New-Object System.Windows.Forms.TableLayoutPanel
 $permTable.Dock = 'Top'
@@ -686,7 +713,7 @@ $folderRow.Height = 42
 $folderRow.Controls.Add($folderField, 0, 0)
 $folderRow.Controls.Add($browseFolderButton, 1, 0)
 $permRowIndex = 0
-foreach ($control in @($allowAllCheck, $allowAllNote, $folderCheck, $folderRow, $internetCheck, $projectReadCheck, $projectEditCheck, $gitCheck, $desktopViewCheck, $desktopControlCheck, $sandboxRunCheck, $permissionNote, $autoApproveEditsCheck, $autoApproveCommitCheck, $autoApprovePushCheck, $autoApprovePublishCheck, $autoApprovePluginCheck, $autoApproveDeleteCheck, $autoApproveDownloadsCheck, $autopilotCheck, $hostShellCheck, $savePermissionsButton, $permissionsStatus)) {
+foreach ($control in @($allowAllCheck, $allowAllNote, $folderCheck, $folderRow, $internetCheck, $projectReadCheck, $projectEditCheck, $gitCheck, $desktopViewCheck, $desktopControlCheck, $keyboardCheck, $sandboxRunCheck, $permissionNote, $autoApproveEditsCheck, $autoApproveCommitCheck, $autoApprovePushCheck, $autoApprovePublishCheck, $autoApprovePluginCheck, $autoApproveDeleteCheck, $autoApproveDownloadsCheck, $autopilotCheck, $hostShellCheck, $elevatedCheck, $savePermissionsButton, $permissionsStatus)) {
     $permTable.RowCount = $permRowIndex + 1
     [void]$permTable.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
     if ($control -is [System.Windows.Forms.CheckBox]) {
@@ -868,15 +895,17 @@ $pluginStorePage.Controls.Add($storeLayout)
 
 # --- Кнопки вкладок ---
 $tabMeta = @(
- @{Page=$installedPage; Text='Установленные'; Width=118},
- @{Page=$catalogPage; Text='Установить'; Width=100},
- @{Page=$permissionsPage; Text='Разрешения'; Width=110},
- @{Page=$pluginsPage; Text='Моды'; Width=72},
- @{Page=$pluginStorePage; Text='Магазин модов'; Width=128}
+ @{Page=$installedPage; Key='installed'; Text='Установленные'; Width=118},
+ @{Page=$catalogPage; Key='catalog'; Text='Установить'; Width=100},
+ @{Page=$permissionsPage; Key='permissions'; Text='Разрешения'; Width=110},
+ @{Page=$pluginsPage; Key='plugins'; Text='Моды'; Width=72},
+ @{Page=$pluginStorePage; Key='store'; Text='Магазин модов'; Width=128}
 )
+$script:TabButtons = New-Object System.Collections.Generic.List[object]
 foreach ($meta in $tabMeta) {
     $tabButton = New-Object System.Windows.Forms.Button
     $tabButton.Text = $meta.Text
+    $tabButton.Name = $meta.Key
     $tabButton.Size = New-Object System.Drawing.Size($meta.Width, 34)
     $tabButton.Margin = New-Object System.Windows.Forms.Padding(4, 3, 4, 3)
     $tabButton.Tag = $meta.Page
@@ -885,11 +914,12 @@ foreach ($meta in $tabMeta) {
     $tabPage = $meta.Page
     $tabButton.Add_Click({ Select-ManagerTab $tabPage }.GetNewClosure())
     $tabBarFlow.Controls.Add($tabButton)
+    [void]$script:TabButtons.Add($tabButton)
 }
 
 foreach ($panel in @($headerPanel, $tabBarPanel, $tabBarFlow, $footerPanel, $footerFlow, $installedLayout, $installedActions, $catalogLayout, $customRow, $permTable, $folderRow, $pluginsLayout, $urlRow, $pluginButtons, $storeLayout, $storeButtons)) { [void]$script:PanelsBase.Add($panel) }
 foreach ($label in @($title, $storeHeading)) { [void]$script:LabelsText.Add($label) }
-foreach ($label in @($managerSubtitle, $themeLabel, $installedLabel, $catalogLabel, $customLabel, $pluginNote, $permissionNote, $permissionsStatus, $pluginStatus, $installStatus, $authorLabel, $storeIntro, $storeSafety)) { [void]$script:LabelsMuted.Add($label) }
+foreach ($label in @($managerSubtitle, $themeLabel, $langLabel, $installedLabel, $catalogLabel, $customLabel, $pluginNote, $permissionNote, $permissionsStatus, $pluginStatus, $installStatus, $authorLabel, $storeIntro, $storeSafety)) { [void]$script:LabelsMuted.Add($label) }
 
 function Update-ManagerTabButtons {
  foreach ($entry in $script:AnimatedButtons.ToArray()) {
@@ -922,6 +952,7 @@ function Apply-ManagerPalette($Palette){
  foreach($control in @($installedList,$pluginList,$storeList)){$control.BackColor=$ui.Surface;$control.ForeColor=$ui.Text;$control.Invalidate()}
  $catalogList.BackColor=$ui.Surface;$catalogList.ForeColor=$ui.Text
  $themeBox.BackColor=$ui.Surface;$themeBox.ForeColor=$ui.Text;$themeBox.Invalidate()
+ $langBox.BackColor=$ui.Surface;$langBox.ForeColor=$ui.Text;$langBox.Invalidate()
  Update-UiFieldTheme
  foreach($label in $script:LabelsText){$label.ForeColor=$ui.Text;$label.BackColor=$ui.Base}
  foreach($label in $script:LabelsMuted){$label.ForeColor=$ui.Muted;$label.BackColor=$ui.Base}
@@ -956,7 +987,7 @@ function Refresh-PluginStore {
  $storeList.Items.Clear();$storeDetails.Clear();$storeInstallButton.Enabled=$false
  $pluginStorePage.UseWaitCursor=$true;[System.Windows.Forms.Application]::DoEvents()
  try{
-  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.27'; Accept='application/json' } -TimeoutSec 30
+  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.28'; Accept='application/json' } -TimeoutSec 30
   if([int]$catalog.schema_version -ne 1 -or -not ($catalog.PSObject.Properties.Name -contains 'entries')){throw 'Неподдерживаемый формат каталога.'}
   $script:PluginCatalog=@($catalog.entries|Where-Object {$_.owner_approved -eq $true -and $_.approved_by -eq 'Dimobox' -and $_.ai_reviewed -eq $true -and $_.reviewed_commit -eq $_.commit -and $_.commit -match '^[a-f0-9]{40}$' -and $_.archive_sha256 -match '^[a-fA-F0-9]{64}$' -and $_.owner -match '^[A-Za-z0-9_.-]+$' -and $_.repo -match '^[A-Za-z0-9_.-]+$' -and $_.source -eq ("https://github.com/"+$_.owner+"/"+$_.repo) -and $_.license -and $_.name -and $_.version -and $_.review_report -and $_.reviewed_at -and $_.ai_model})
   foreach($entry in $script:PluginCatalog){[void]$storeList.Items.Add([pscustomobject]@{Entry=$entry;Display="$($entry.name)  v$($entry.version)  |  $($entry.license)  |  одобрено Dimobox"})}
@@ -1284,6 +1315,8 @@ $savePermissionsButton.Add_Click({
         AllowGit = [bool]$gitCheck.Checked
         AllowDesktopView = [bool]$desktopViewCheck.Checked
         AllowDesktopControl = [bool]$desktopControlCheck.Checked
+        AllowKeyboardInput = [bool]$keyboardCheck.Checked
+        AllowElevatedRun = [bool]$elevatedCheck.Checked
         AllowSandboxRun = [bool]$sandboxRunCheck.Checked
         AutoApproveProjectEdits = [bool]$autoApproveEditsCheck.Checked
         AutoApproveGitCommit = [bool]$autoApproveCommitCheck.Checked
@@ -1314,6 +1347,8 @@ if (Test-Path -LiteralPath $script:SettingsPath) {
         $gitCheck.Checked = [bool]$settings.AllowGit
         $desktopViewCheck.Checked = [bool]$settings.AllowDesktopView
         $desktopControlCheck.Checked = [bool]$settings.AllowDesktopControl
+        $keyboardCheck.Checked = [bool]$settings.AllowKeyboardInput
+        $elevatedCheck.Checked = [bool]$settings.AllowElevatedRun
         $sandboxRunCheck.Checked = [bool]$settings.AllowSandboxRun
         $autoApproveEditsCheck.Checked = [bool]$settings.AutoApproveProjectEdits
         $autoApproveCommitCheck.Checked = [bool]$settings.AutoApproveGitCommit
@@ -1326,6 +1361,7 @@ if (Test-Path -LiteralPath $script:SettingsPath) {
         $hostShellCheck.Checked = [bool]$settings.AllowHostShell
         $allowAllCheck.Checked = -not @($allPermissionChecks | Where-Object { -not $_.Checked }).Count
         $savedTheme=[string]$settings.Theme;$themeItem=$script:Themes|Where-Object Key -eq $savedTheme|Select-Object -First 1;if($themeItem){$themeBox.SelectedItem=$themeItem}
+        $langItem=@($langBox.Items|Where-Object {[string]$_.Code -eq $script:Lang}|Select-Object -First 1);if($langItem.Count -gt 0){$langBox.SelectedItem=$langItem[0]}
     } catch { }
 }
 function Save-PersistentDesktopPermissions {
@@ -1335,9 +1371,9 @@ function Save-PersistentDesktopPermissions {
     $stored.AllowDesktopControl=[bool]$desktopControlCheck.Checked
     $parent=Split-Path -Parent $script:SettingsPath;New-Item -ItemType Directory -Path $parent -Force|Out-Null
     [System.IO.File]::WriteAllText($script:SettingsPath,($stored|ConvertTo-Json -Depth 20),(New-Object System.Text.UTF8Encoding($false)))
-    $viewState=if($desktopViewCheck.Checked){'включены'}else{'выключены'};$mouseState=if($desktopControlCheck.Checked){'включено'}else{'выключено'}
-    $permissionNote.Text="Сохраняется автоматически. Снимки рабочего стола: $viewState; управление мышью: $mouseState. Разрешения действуют до выключения здесь; повторного запроса не будет."
-    $permissionsStatus.Text='Разрешение снимка и мыши сохранено на этом компьютере; оно действует до выключения переключателя.'
+    $viewState=if($desktopViewCheck.Checked){MLoc 'включены' 'on'}else{MLoc 'выключены' 'off'};$mouseState=if($desktopControlCheck.Checked){MLoc 'включено' 'on'}else{MLoc 'выключено' 'off'}
+    $permissionNote.Text=(MLoc "Сохраняется автоматически. Снимки рабочего стола: $viewState; управление мышью: $mouseState. Разрешения действуют до выключения здесь; повторного запроса не будет." "Saved automatically. Desktop screenshots: $viewState; mouse control: $mouseState. Permissions stay until turned off here; you will not be asked again.")
+    $permissionsStatus.Text=(MLoc 'Разрешение снимка и мыши сохранено на этом компьютере; оно действует до выключения переключателя.' 'Screenshot and mouse permission saved on this computer; it stays until the switch is turned off.')
 }
 $desktopViewCheck.Add_CheckedChanged({try{Save-PersistentDesktopPermissions}catch{$permissionsStatus.Text='Не удалось сохранить разрешение снимка: '+$_.Exception.Message}})
 $desktopControlCheck.Add_CheckedChanged({try{Save-PersistentDesktopPermissions}catch{$permissionsStatus.Text='Не удалось сохранить разрешение мыши: '+$_.Exception.Message}})
@@ -1348,7 +1384,7 @@ function Set-AllPermissionsFromToggle {
     finally { $script:AllowAllUpdating = $false }
     $settings = @{}
     if (Test-Path -LiteralPath $script:SettingsPath) { try { $existing = Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json; foreach ($p in $existing.PSObject.Properties) { $settings[$p.Name] = $p.Value } } catch {} }
-    foreach ($flag in @('AllowProjectRead','AllowProjectEdit','AllowGit','AllowDesktopView','AllowDesktopControl','AllowSandboxRun','AllowInternet','AllowHostShell','AutoApproveProjectEdits','AutoApproveGitCommit','AutoApproveGitPush','AutoApproveGitPublish','AutoApprovePluginEnable','AutoApproveDestructiveActions','AutoApproveDownloads','AutoApproveAutopilot')) { $settings[$flag] = $Enable }
+    foreach ($flag in @('AllowProjectRead','AllowProjectEdit','AllowGit','AllowDesktopView','AllowDesktopControl','AllowKeyboardInput','AllowElevatedRun','AllowSandboxRun','AllowInternet','AllowHostShell','AutoApproveProjectEdits','AutoApproveGitCommit','AutoApproveGitPush','AutoApproveGitPublish','AutoApprovePluginEnable','AutoApproveDestructiveActions','AutoApproveDownloads','AutoApproveAutopilot')) { $settings[$flag] = $Enable }
     $parent = Split-Path -Parent $script:SettingsPath
     New-Item -ItemType Directory -Path $parent -Force | Out-Null
     [System.IO.File]::WriteAllText($script:SettingsPath, ($settings | ConvertTo-Json -Depth 20), (New-Object System.Text.UTF8Encoding($false)))
@@ -1357,15 +1393,15 @@ $allowAllCheck.Add_CheckedChanged({
     if ($script:AllowAllUpdating) { return }
     try {
         if ($allowAllCheck.Checked) {
-            $answer = [System.Windows.Forms.MessageBox]::Show("Включить абсолютно все разрешения?`n`nМодель сможет читать и менять проект, выполнять команды cmd/PowerShell на этом ПК, делать снимки экрана, управлять мышью, работать с интернетом, Git и GitHub, включать моды и подтверждать удаления без дополнительных вопросов. Проверяй результат её работы. Выключить можно этим же переключателем.", 'Разрешить всё', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning)
+            $answer = [System.Windows.Forms.MessageBox]::Show((MLoc "Включить абсолютно все разрешения?`n`nМодель сможет читать и менять проект, выполнять команды cmd/PowerShell на этом ПК (в том числе от имени администратора с запросом UAC), делать снимки экрана, управлять мышью, печатать с клавиатуры, открывать страницы в браузере, работать с интернетом, Git и GitHub, включать моды и подтверждать удаления без дополнительных вопросов. Проверяй результат её работы. Выключить можно этим же переключателем." "Enable absolutely all permissions?`n`nThe model will be able to read and modify the project, run cmd/PowerShell commands on this PC (including as administrator with a UAC prompt), take screenshots, control the mouse, type on the keyboard, open pages in the browser, work with the internet, Git and GitHub, enable mods and confirm deletions without further questions. Check its results. You can turn this off with the same switch."), (MLoc 'Разрешить всё' 'Allow everything'), [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning)
             if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { $script:AllowAllUpdating = $true; $allowAllCheck.Checked = $false; $script:AllowAllUpdating = $false; return }
             Set-AllPermissionsFromToggle $true
-            $permissionNote.Text = 'Все разрешения и автоподтверждения включены одним переключателем и сохранены на этом компьютере. Чтобы вернуть контроль, выключи этот переключатель или отдельные пункты ниже.'
-            $permissionsStatus.Text = 'Включены абсолютно все разрешения; модель действует без дополнительных подтверждений.'
+            $permissionNote.Text = (MLoc 'Все разрешения и автоподтверждения включены одним переключателем и сохранены на этом компьютере. Чтобы вернуть контроль, выключи этот переключатель или отдельные пункты ниже.' 'All permissions and auto-approvals are enabled with one switch and saved on this computer. To regain control, turn off this switch or individual items below.')
+            $permissionsStatus.Text = (MLoc 'Включены абсолютно все разрешения; модель действует без дополнительных подтверждений.' 'Absolutely all permissions enabled; the model acts without extra confirmations.')
         } else {
             Set-AllPermissionsFromToggle $false
-            $permissionNote.Text = 'Все разрешения выключены одним переключателем и сохранены. Нужные пункты можно включить отдельно ниже.'
-            $permissionsStatus.Text = 'Все разрешения выключены и сохранены на этом компьютере.'
+            $permissionNote.Text = (MLoc 'Все разрешения выключены одним переключателем и сохранены. Нужные пункты можно включить отдельно ниже.' 'All permissions are turned off with one switch and saved. You can enable individual items below.')
+            $permissionsStatus.Text = (MLoc 'Все разрешения выключены и сохранены на этом компьютере.' 'All permissions turned off and saved on this computer.')
         }
     } catch { $permissionsStatus.Text = 'Не удалось применить переключатель: ' + $_.Exception.Message }
 })
@@ -1377,6 +1413,76 @@ foreach ($check in $allPermissionChecks) {
         finally { $script:AllowAllUpdating = $false }
     }.GetNewClosure())
 }
+function Update-ManagerLanguage {
+    $managerSubtitle.Text = MLoc 'МОДЕЛИ  ·  ЧАТ  ·  НАСТРОЙКИ' 'MODELS  ·  CHAT  ·  SETTINGS'
+    $themeLabel.Text = MLoc 'Тема' 'Theme'
+    $langLabel.Text = MLoc 'Язык' 'Language'
+    $authorLabel.Text = MLoc 'Автор: Dimobox' 'Author: Dimobox'
+    $tabTexts = @{ installed=(MLoc 'Установленные' 'Installed'); catalog=(MLoc 'Установить' 'Install'); permissions=(MLoc 'Разрешения' 'Permissions'); plugins=(MLoc 'Моды' 'Mods'); store=(MLoc 'Магазин модов' 'Mod store') }
+    foreach ($button in $script:TabButtons) { if ($button.Name -and $tabTexts.ContainsKey($button.Name)) { $button.Text = $tabTexts[$button.Name] } }
+    $installedLabel.Text = MLoc 'Выбери модель и открой её в графическом чате или консоли:' 'Choose a model and open it in the graphical chat or console:'
+    $refreshButton.Text = MLoc 'Обновить список' 'Refresh list'
+    $openButton.Text = MLoc 'Графический чат' 'Graphical chat'
+    $consoleButton.Text = MLoc 'Чат в консоли' 'Console chat'
+    $deleteButton.Text = MLoc 'Удалить модель' 'Delete model'
+    $catalogLabel.Text = MLoc 'Отметьте одну или несколько моделей. Можно также ввести тег из каталога Ollama.' 'Check one or more models. You can also enter a tag from the Ollama catalog.'
+    $customLabel.Text = MLoc 'Свой тег:' 'Custom tag:'
+    $installButton.Text = MLoc 'Скачать и подготовить' 'Download and prepare'
+    $installStatus.Text = MLoc 'Модели хранятся локально. Другие модели останутся установленными.' 'Models are stored locally. Other models stay installed.'
+    $allowAllCheck.Text = MLoc 'РАЗРЕШИТЬ АБСОЛЮТНО ВСЁ: все разрешения и автоподтверждения одним переключателем' 'ALLOW ABSOLUTELY EVERYTHING: all permissions and auto-approvals with one switch'
+    $allowAllNote.Text = MLoc 'Верхний переключатель включает или выключает сразу все пункты ниже и сохраняет их автоматически.' 'The top switch turns every item below on or off at once and saves automatically.'
+    $folderCheck.Text = MLoc 'Ограничить проект указанной папкой и подпапками' 'Restrict the project to the chosen folder and subfolders'
+    $browseFolderButton.Text = MLoc 'Выбрать папку' 'Choose folder'
+    $internetCheck.Text = MLoc 'Разрешить ИИ поиск, чтение веба, скачивание и открытие страниц в браузере' 'Allow AI web search, page reading, downloads and opening pages in the browser'
+    $projectReadCheck.Text = MLoc 'Разрешить чтение выбранной в чате папки проекта' 'Allow reading the project folder selected in chat'
+    $projectEditCheck.Text = MLoc 'Разрешить запись кода в проект (с резервной копией)' 'Allow writing code to the project (with backup)'
+    $gitCheck.Text = MLoc 'Разрешить команды Git и GitHub в проекте' 'Allow Git and GitHub commands in the project'
+    $desktopViewCheck.Text = MLoc 'Постоянно разрешать снимок рабочего стола для локальной модели' 'Always allow desktop screenshots for the local model'
+    $desktopControlCheck.Text = MLoc 'Постоянно разрешать ИИ управлять мышью: перемещать, перетаскивать, ЛКМ/ПКМ и колесо' 'Always allow AI to control the mouse: move, drag, LMB/RMB and wheel'
+    $keyboardCheck.Text = MLoc 'Постоянно разрешать ИИ ввод с клавиатуры: печатать текст и нажимать сочетания клавиш' 'Always allow AI keyboard input: type text and press shortcuts'
+    $sandboxRunCheck.Text = MLoc 'Разрешить запуск команд в отдельной Windows Sandbox (сеть выключена; отдельная папка)' 'Allow running commands in a separate Windows Sandbox (no network; separate folder)'
+    $permissionNote.Text = MLoc 'Переключатели снимков и мыши сохраняются сразу и действуют до выключения здесь; повторного запроса не будет. Снимки отправляются только локальной модели Ollama. Windows Sandbox использует отдельную рабочую папку.' 'Screenshot and mouse switches save instantly and stay on until turned off here; you will not be asked again. Screenshots go only to the local Ollama model. Windows Sandbox uses a separate working folder.'
+    $autoApproveEditsCheck.Text = MLoc 'Автоподтверждать запись кода (кнопка «Применить код» остаётся)' 'Auto-approve code writes (the "Apply code" button remains)'
+    $autoApproveCommitCheck.Text = MLoc 'Автоподтверждать Git commit (добавляет все изменения)' 'Auto-approve Git commit (adds all changes)'
+    $autoApprovePushCheck.Text = MLoc 'Автоподтверждать отправку Git push' 'Auto-approve Git push'
+    $autoApprovePublishCheck.Text = MLoc 'Автоподтверждать создание репозитория GitHub' 'Auto-approve GitHub repository creation'
+    $autoApprovePluginCheck.Text = MLoc 'Автоподтверждать включение модов (код работает от твоей учётной записи)' 'Auto-approve enabling mods (code runs under your account)'
+    $autoApproveDeleteCheck.Text = MLoc 'Автоподтверждать удаление чатов, моделей и модов' 'Auto-approve deleting chats, models and mods'
+    $autoApproveDownloadsCheck.Text = MLoc 'Автосохранять обычные загрузки (программы всегда спрашивают)' 'Auto-save regular downloads (programs always ask)'
+    $autopilotCheck.Text = MLoc 'Автопилот: ИИ сам запускает сандбокс, выполняет команды cmd/PowerShell и работает с GitHub без подтверждений' 'Autopilot: AI runs the sandbox, executes cmd/PowerShell commands and works with GitHub without confirmations'
+    $hostShellCheck.Text = MLoc 'Разрешить ИИ выполнять команды cmd и PowerShell на этом ПК (без автопилота каждая команда спрашивает)' 'Allow AI to run cmd and PowerShell commands on this PC (without autopilot each command asks)'
+    $elevatedCheck.Text = MLoc 'Разрешить действия нейросети от имени администратора (Windows каждый раз покажет запрос UAC)' 'Allow AI actions as administrator (Windows shows a UAC prompt every time)'
+    $savePermissionsButton.Text = MLoc 'Сохранить разрешения' 'Save permissions'
+    $pluginNote.Text = MLoc 'Моды — открытый исходный код для команд, подсказок и интерфейса чата. Совместимый мод должен содержать dimobox-plugin.json, LICENSE и PowerShell-модуль. Исходный код можно анализировать локальной моделью.' 'Mods are open-source code for chat commands, prompts and UI. A compatible mod contains dimobox-plugin.json, LICENSE and a PowerShell module. Source code can be analyzed by the local model.'
+    $pluginCloneButton.Text = MLoc 'Скачать и установить' 'Download and install'
+    $pluginInstallButton.Text = MLoc 'Установить из папки…' 'Install from folder…'
+    $pluginToggleButton.Text = MLoc 'Включить / выключить' 'Enable / disable'
+    $pluginAnalyzeButton.Text = MLoc 'Анализ ИИ' 'AI analysis'
+    $pluginRemoveButton.Text = MLoc 'Удалить' 'Delete'
+    $pluginStatus.Text = MLoc 'Перед включением проверьте исходники: мод работает с правами текущего пользователя.' 'Check the sources before enabling: a mod runs with the current user rights.'
+    $storeHeading.Text = MLoc 'Каталог Dimobox' 'Dimobox catalog'
+    $storeIntro.Text = MLoc 'Здесь появляются только моды, которые прошли ИИ-анализ исходников и отдельное одобрение владельца каталога.' 'Only mods that passed AI source analysis and separate catalog-owner approval appear here.'
+    $storeRefreshButton.Text = MLoc 'Обновить каталог' 'Refresh catalog'
+    $storeInstallButton.Text = MLoc 'Скачать выбранный мод' 'Download selected mod'
+    $storeSubmitButton.Text = MLoc 'Предложить мод владельцу' 'Suggest a mod to the owner'
+    $storeSafety.Text = MLoc 'Одобренный мод всё равно выполняет код с правами текущей учётной записи; проверка не гарантирует безопасность.' 'An approved mod still runs code with the current account rights; review does not guarantee safety.'
+}
+$langBox.Add_SelectedIndexChanged({
+    if (-not $langBox.SelectedItem) { return }
+    $code = [string]$langBox.SelectedItem.Code
+    if ($code -eq $script:Lang) { return }
+    $script:Lang = $code
+    try {
+        $settings = @{}
+        if (Test-Path -LiteralPath $script:SettingsPath) { try { $existing = Get-Content -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json; foreach ($p in $existing.PSObject.Properties) { $settings[$p.Name] = $p.Value } } catch {} }
+        $settings.UiLanguage = $code
+        $parent = Split-Path -Parent $script:SettingsPath
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+        [System.IO.File]::WriteAllText($script:SettingsPath, ($settings | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding($false)))
+        Update-ManagerLanguage
+        $permissionsStatus.Text = MLoc 'Язык интерфейса сохранён. Графический чат переключится при следующем запуске.' 'Interface language saved. The graphical chat will switch on next start.'
+    } catch { $permissionsStatus.Text = MLoc ('Не удалось сохранить язык: ' + $_.Exception.Message) ('Could not save language: ' + $_.Exception.Message) }
+})
 $themeBox.Add_SelectedIndexChanged({if($themeBox.SelectedItem){Set-ManagerTheme ([string]$themeBox.SelectedItem.Key);Save-ManagerTheme ([string]$themeBox.SelectedItem.Key)}})
 $tabs.Add_SelectedIndexChanged({if($tabs.SelectedTab -eq $permissionsPage){$permissionsPage.AutoScrollPosition=New-Object System.Drawing.Point(0,0)}})
 $tabs.Add_SelectedIndexChanged({Update-ManagerTabButtons})
@@ -1386,6 +1492,8 @@ $fadeTimer=New-Object System.Windows.Forms.Timer;$fadeTimer.Interval=15
 $fadeTimer.Add_Tick({$form.Opacity=[math]::Min(1.0,$form.Opacity+0.08);if($form.Opacity -ge 1){$fadeTimer.Stop()}}.GetNewClosure())
 $form.Add_Shown({
  if(-not $themeBox.SelectedItem){$themeBox.SelectedIndex=0}
+ if(-not $langBox.SelectedItem){$langBox.SelectedIndex=0}
+ Update-ManagerLanguage
  Set-ManagerTheme ([string]$themeBox.SelectedItem.Key)
  Update-ManagerTabButtons
  Refresh-InstalledList
