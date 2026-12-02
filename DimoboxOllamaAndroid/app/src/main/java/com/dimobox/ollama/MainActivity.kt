@@ -66,6 +66,7 @@ class MainActivity : AppCompatActivity() {
 
     // Локальный режим (llama.cpp на процессоре телефона)
     private var llmHandle: Long = 0
+    private var visionReady: Boolean = false
     private var localMode: Boolean
         get() = prefs.getBoolean("local_mode", false)
         set(value) = prefs.edit().putBoolean("local_mode", value).apply()
@@ -188,6 +189,7 @@ class MainActivity : AppCompatActivity() {
                     if (llmHandle != 0L) {
                         LlamaBridge.nativeFree(llmHandle)
                         llmHandle = 0
+                        visionReady = false
                     }
                     localModelPath = importedPath
                     localMode = true
@@ -249,6 +251,7 @@ class MainActivity : AppCompatActivity() {
         if (llmHandle != 0L) {
             LlamaBridge.nativeFree(llmHandle)
             llmHandle = 0
+            visionReady = false
         }
         super.onDestroy()
     }
@@ -506,6 +509,7 @@ class MainActivity : AppCompatActivity() {
                 if (llmHandle != 0L) {
                     LlamaBridge.nativeFree(llmHandle)
                     llmHandle = 0
+                    visionReady = false
                 }
             }
             .setNegativeButton(R.string.cancel, null)
@@ -603,6 +607,7 @@ class MainActivity : AppCompatActivity() {
                                 if (llmHandle != 0L) {
                                     LlamaBridge.nativeFree(llmHandle)
                                     llmHandle = 0
+                                    visionReady = false
                                 }
                                 localModelPath = path
                             }
@@ -613,6 +618,7 @@ class MainActivity : AppCompatActivity() {
                             if (localModelPath == path && llmHandle != 0L) {
                                 LlamaBridge.nativeFree(llmHandle)
                                 llmHandle = 0
+                                visionReady = false
                             }
                             java.io.File(path).delete()
                             if (localModelPath == path) localModelPath = null
@@ -1242,21 +1248,30 @@ class MainActivity : AppCompatActivity() {
             showLocalModelChoices()
             return
         }
-        // Файлы — текстом; фото локальные текстовые модели не видят.
+        // Файлы — текстом; фото уходят в зрительную модель, если она с mmproj.
+        val modelInfo = LocalModels.infoByPath(this, modelPath)
+        val mmprojPath = modelInfo?.let { LocalModels.mmprojPathOf(this, it) }
+        val imagePath = if (mmprojPath != null) pendingAttachments.firstOrNull { Attachments.isImagePath(it) } else null
+        if (mmprojPath == null && pendingAttachments.any { Attachments.isImagePath(it) }) {
+            statusText.text = getString(R.string.vision_missing)
+        }
         pendingAttachments.filter { !Attachments.isImagePath(it) }.forEach { path ->
             text += try { Attachments.textExcerpt(path) } catch (e: Exception) { "\n[Не удалось прочитать $path]" }
         }
         pendingAttachments.clear()
         refreshAttachmentsRow()
-        if (text.isEmpty()) return
+        if (text.isEmpty() && imagePath == null) return
+        if (text.isEmpty()) text = getString(R.string.vision_default_question)
 
-        session.messages.put(JSONObject().put("role", "user").put("content", text))
+        val userMsg = JSONObject().put("role", "user").put("content", text)
+        if (imagePath != null) userMsg.put("images", JSONArray().put(imagePath))
+        session.messages.put(userMsg)
         if (session.title == "Новый чат" && text.isNotBlank()) {
             session.title = if (text.length > 38) text.substring(0, 38) + "…" else text
         }
         store.save()
 
-        addBubble(text, isUser = true)
+        addBubble(text, isUser = true, imagePath = imagePath)
         inputText.text.clear()
 
         busy = true
@@ -1273,6 +1288,9 @@ class MainActivity : AppCompatActivity() {
                     val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
                     llmHandle = LlamaBridge.nativeInit(modelPath, threads, ctxSize)
                     if (llmHandle == 0L) throw RuntimeException("Не удалось загрузить модель в память")
+                    if (mmprojPath != null) {
+                        visionReady = LlamaBridge.nativeInitVision(llmHandle, mmprojPath, threads)
+                    }
                 }
                 var round = 0
                 var done = false
@@ -1284,7 +1302,7 @@ class MainActivity : AppCompatActivity() {
                         statusText.text = getString(R.string.thinking)
                         assistantView?.text = ""
                     }
-                    val ok = LlamaBridge.nativeGenerate(llmHandle, prompt, maxTokens, object : LlamaBridge.TokenCallback {
+                    val tokenCallback = object : LlamaBridge.TokenCallback {
                         override fun onToken(piece: String): Boolean {
                             roundBuffer.append(piece)
                             assistantBuffer.append(piece)
@@ -1295,7 +1313,12 @@ class MainActivity : AppCompatActivity() {
                             }
                             return !cancelled.get()
                         }
-                    })
+                    }
+                    val ok = if (round == 1 && imagePath != null && visionReady) {
+                        LlamaBridge.nativeGenerateImage(llmHandle, prompt, imagePath, maxTokens, tokenCallback)
+                    } else {
+                        LlamaBridge.nativeGenerate(llmHandle, prompt, maxTokens, tokenCallback)
+                    }
                     if (!ok && !cancelled.get() && roundBuffer.isEmpty()) throw RuntimeException("Ошибка генерации")
 
                     val answer = roundBuffer.toString()

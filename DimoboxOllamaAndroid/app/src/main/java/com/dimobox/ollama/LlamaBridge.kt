@@ -18,6 +18,12 @@ object LlamaBridge {
     /** Генерирует ответ на готовый промпт (ChatML), отдавая куски в callback. */
     external fun nativeGenerate(handle: Long, prompt: String, maxTokens: Int, callback: TokenCallback): Boolean
 
+    /** Подключает mmproj-проектор зрения к загруженной модели. */
+    external fun nativeInitVision(handle: Long, mmprojPath: String, threads: Int): Boolean
+
+    /** Генерация по картинке: промпт + путь к файлу изображения. */
+    external fun nativeGenerateImage(handle: Long, prompt: String, imagePath: String, maxTokens: Int, callback: TokenCallback): Boolean
+
     external fun nativeCancel()
 
     external fun nativeFree(handle: Long)

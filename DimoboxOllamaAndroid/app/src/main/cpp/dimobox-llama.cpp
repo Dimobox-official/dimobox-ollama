@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "llama.h"
+#include "mtmd.h"
+#include "mtmd-helper.h"
 
 static std::atomic<bool> g_cancel{false};
 
@@ -13,6 +15,7 @@ struct LlmHandle {
     llama_model * model = nullptr;
     llama_context * ctx = nullptr;
     const llama_vocab * vocab = nullptr;
+    mtmd_context * mtmd = nullptr;
 };
 
 // UTF-8 байты → jstring через String(byte[], Charset), чтобы не ловить
@@ -131,10 +134,112 @@ Java_com_dimobox_ollama_LlamaBridge_nativeCancel(JNIEnv *, jobject) {
     g_cancel = true;
 }
 
+// Подключает mmproj-проектор зрения к уже загруженной модели.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dimobox_ollama_LlamaBridge_nativeInitVision(JNIEnv * env, jobject, jlong jhandle, jstring jmmproj, jint nThreads) {
+    auto * h = (LlmHandle *) jhandle;
+    if (h == nullptr || h->model == nullptr) return JNI_FALSE;
+    const char * path = env->GetStringUTFChars(jmmproj, nullptr);
+    auto mparams = mtmd_context_params_default();
+    mparams.use_gpu = false;
+    mparams.print_timings = false;
+    mparams.n_threads = nThreads;
+    mparams.media_marker = mtmd_default_marker();
+    mtmd_context * mtmd = mtmd_init_from_file(path, h->model, mparams);
+    env->ReleaseStringUTFChars(jmmproj, path);
+    if (mtmd == nullptr) return JNI_FALSE;
+    if (!mtmd_support_vision(mtmd)) {
+        mtmd_free(mtmd);
+        return JNI_FALSE;
+    }
+    h->mtmd = mtmd;
+    return JNI_TRUE;
+}
+
+// Генерация ответа по картинке: prompt + файл изображения.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_dimobox_ollama_LlamaBridge_nativeGenerateImage(JNIEnv * env, jobject, jlong jhandle, jstring jprompt, jstring jimage, jint maxTokens, jobject callback) {
+    auto * h = (LlmHandle *) jhandle;
+    if (h == nullptr || h->ctx == nullptr || h->mtmd == nullptr) return JNI_FALSE;
+    g_cancel = false;
+
+    const char * prompt = env->GetStringUTFChars(jprompt, nullptr);
+    std::string text = std::string(mtmd_default_marker()) + "\n" + prompt;
+    env->ReleaseStringUTFChars(jprompt, prompt);
+    const char * imagePath = env->GetStringUTFChars(jimage, nullptr);
+
+    jclass cbCls = env->GetObjectClass(callback);
+    jmethodID onToken = env->GetMethodID(cbCls, "onToken", "(Ljava/lang/String;)Z");
+    if (onToken == nullptr) {
+        env->ReleaseStringUTFChars(jimage, imagePath);
+        return JNI_FALSE;
+    }
+
+    auto opt = mtmd_helper_init_opt_default();
+    auto wrapper = mtmd_helper_bitmap_init_from_file(h->mtmd, imagePath, false, opt);
+    env->ReleaseStringUTFChars(jimage, imagePath);
+    if (wrapper.bitmap == nullptr) return JNI_FALSE;
+
+    llama_memory_clear(llama_get_memory(h->ctx), true);
+
+    mtmd_input_text textInput;
+    textInput.text = text.c_str();
+    textInput.text_len = text.size();
+    textInput.add_special = true;
+    textInput.parse_special = true;
+
+    mtmd_input_chunks * chunks = mtmd_input_chunks_init();
+    const mtmd_bitmap * bitmaps[] = { wrapper.bitmap };
+    bool ok = true;
+    if (mtmd_tokenize(h->mtmd, chunks, &textInput, bitmaps, 1) != 0) ok = false;
+
+    llama_pos n_past = 0;
+    if (ok && mtmd_helper_eval_chunks(h->mtmd, h->ctx, chunks, 0, 0, 512, true, &n_past) != 0) ok = false;
+
+    if (ok) {
+        auto sparams = llama_sampler_chain_default_params();
+        llama_sampler * smpl = llama_sampler_chain_init(sparams);
+        llama_sampler_chain_add(smpl, llama_sampler_init_top_k(40));
+        llama_sampler_chain_add(smpl, llama_sampler_init_top_p(0.9f, 1));
+        llama_sampler_chain_add(smpl, llama_sampler_init_temp(0.7f));
+        llama_sampler_chain_add(smpl, llama_sampler_init_dist((uint32_t) time(nullptr)));
+
+        for (int i = 0; i < maxTokens; i++) {
+            if (g_cancel) break;
+            llama_token id = llama_sampler_sample(smpl, h->ctx, -1);
+            if (llama_vocab_is_eog(h->vocab, id)) break;
+            char piece[256];
+            int len = llama_token_to_piece(h->vocab, id, piece, (int32_t) sizeof(piece), 0, true);
+            if (len > 0) {
+                jstring str = utf8ToJstring(env, piece, len);
+                jboolean cont = env->CallBooleanMethod(callback, onToken, str);
+                env->DeleteLocalRef(str);
+                if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                    ok = false;
+                    break;
+                }
+                if (!cont) break;
+            }
+            llama_token single = id;
+            if (llama_decode(h->ctx, llama_batch_get_one(&single, 1)) != 0) {
+                ok = false;
+                break;
+            }
+        }
+        llama_sampler_free(smpl);
+    }
+
+    mtmd_input_chunks_free(chunks);
+    mtmd_bitmap_free(wrapper.bitmap);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_dimobox_ollama_LlamaBridge_nativeFree(JNIEnv *, jobject, jlong jhandle) {
     auto * h = (LlmHandle *) jhandle;
     if (h == nullptr) return;
+    if (h->mtmd != nullptr) mtmd_free(h->mtmd);
     if (h->ctx != nullptr) llama_free(h->ctx);
     if (h->model != nullptr) llama_model_free(h->model);
     delete h;

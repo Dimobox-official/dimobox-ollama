@@ -13,9 +13,21 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Локальные GGUF-модели: скачивание, хранение, сборка ChatML-промпта. */
 object LocalModels {
 
-    data class ModelInfo(val title: String, val fileName: String, val url: String, val sizeMb: Int, val desc: String = "")
+    data class ModelInfo(val title: String, val fileName: String, val url: String, val sizeMb: Int, val desc: String = "",
+                         val mmprojFileName: String = "", val mmprojUrl: String = "") {
+        val hasVision: Boolean get() = mmprojFileName.isNotEmpty()
+    }
 
     val AVAILABLE = listOf(
+        ModelInfo(
+            "Qwen2.5-VL 3B (зрение+код, ~2 ГБ + проектор 0,6 ГБ)",
+            "qwen2.5-vl-3b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/Qwen/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
+            2000,
+            "Видит фото и скриншоты, сильна в коде и русском. Агент: хороший. Зрение: да. Лучший выбор для 8 Gen 2.",
+            "mmproj-qwen2.5-vl-3b-f16.gguf",
+            "https://huggingface.co/Qwen/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-3B-Instruct-f16.gguf"
+        ),
         ModelInfo(
             "Qwen2.5 0.5B Instruct (быстрая, ~0,4 ГБ)",
             "qwen2.5-0.5b-instruct-q4_k_m.gguf",
@@ -89,6 +101,19 @@ object LocalModels {
     fun pathOf(context: Context, info: ModelInfo): String =
         File(modelsDir(context), info.fileName).absolutePath
 
+    /** Путь к mmproj-проектору зрения, если файл скачан; иначе null. */
+    fun mmprojPathOf(context: Context, info: ModelInfo): String? {
+        if (!info.hasVision) return null
+        val f = File(modelsDir(context), info.mmprojFileName)
+        return if (f.exists()) f.absolutePath else null
+    }
+
+    /** Модель из AVAILABLE по пути к её файлу (для восстановления ModelInfo по localModelPath). */
+    fun infoByPath(context: Context, path: String): ModelInfo? {
+        val name = File(path).name
+        return allLocal(context).firstOrNull { it.fileName == name }
+    }
+
     const val CATALOG_URL =
         "https://raw.githubusercontent.com/Dimobox-official/dimobox-ollama/main/models.json"
 
@@ -154,6 +179,14 @@ object LocalModels {
         if (!tmp.renameTo(target)) {
             tmp.copyTo(target, overwrite = true)
             tmp.delete()
+        }
+        // Зрительная модель: докачиваем mmproj-проектор тем же механизмом.
+        if (info.hasVision && info.mmprojUrl.isNotEmpty()) {
+            val mmTarget = File(modelsDir(context), info.mmprojFileName)
+            if (!mmTarget.exists()) {
+                download(context, info.copy(fileName = info.mmprojFileName, url = info.mmprojUrl,
+                    mmprojFileName = "", mmprojUrl = ""), cancelled, onProgress)
+            }
         }
     }
 
