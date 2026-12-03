@@ -150,8 +150,16 @@ class TerminalActivity : AppCompatActivity() {
         append("$ $cmd\n")
         if (useTermux) {
             busy = true
+            val interactive = Regex("""^pkg\s+(up|upgrade)(?:\s|$)""").containsMatchIn(cmd.trim())
+            append(getString(if (interactive) R.string.terminal_interactive else R.string.terminal_running) + "\n")
             Thread {
-                val result = TermuxBridge.execute(this, cmd, 600L)
+                val result = TermuxBridge.execute(this, cmd, 600L, interactive) {
+                    if (interactive) runOnUiThread {
+                        packageManager.getLaunchIntentForPackage(TermuxBridge.TERMUX_PACKAGE)?.let {
+                            if (!isFinishing && !isDestroyed) startActivity(it)
+                        }
+                    }
+                }
                 busy = false
                 append(result.removePrefix("[termux] ") + "\n")
             }.start()

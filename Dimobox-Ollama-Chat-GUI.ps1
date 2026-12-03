@@ -114,6 +114,8 @@ public class DimoboxMenuRenderer : ToolStripProfessionalRenderer {
 } catch { }
 
 $script:ApiRoot='http://127.0.0.1:11434'
+function Get-UiLang {$s=$null;try{$s=Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw|ConvertFrom-Json}catch{};if($s -and [string]$s.UiLanguage -eq 'en'){return 'en'};return 'ru'}
+function L([string]$Ru,[string]$En){if((Get-UiLang) -eq 'en'){return $En};return $Ru}
 $script:DataRoot=Join-Path $env:LOCALAPPDATA 'Dimobox Ollama\sessions'
 $script:SettingsPath=Join-Path $env:LOCALAPPDATA 'Dimobox Ollama\settings.json'
 $script:PdfLibLoaded=$false
@@ -572,12 +574,14 @@ $activeChatLabel.Margin=New-Object System.Windows.Forms.Padding(4,0,0,0)
 $headerGrid.Controls.Add($activeChatLabel,0,0)
 
 $modelRow=New-Object System.Windows.Forms.TableLayoutPanel
-$modelRow.Dock='Fill';$modelRow.ColumnCount=5;$modelRow.RowCount=1;$modelRow.Margin=New-Object System.Windows.Forms.Padding(0)
+$modelRow.Dock='Fill';$modelRow.ColumnCount=7;$modelRow.RowCount=1;$modelRow.Margin=New-Object System.Windows.Forms.Padding(0)
 [void]$modelRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,60)))
 [void]$modelRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,256)))
 [void]$modelRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,48)))
 [void]$modelRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,190)))
 [void]$modelRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent,100)))
+[void]$modelRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,56)))
+[void]$modelRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute,130)))
 $headerGrid.Controls.Add($modelRow,0,1)
 $modelLabel=New-Object System.Windows.Forms.Label;$modelLabel.Text='Модель'
 $modelLabel.Dock='Fill';$modelLabel.TextAlign=[System.Drawing.ContentAlignment]::MiddleLeft
@@ -597,6 +601,19 @@ $themeBox.Dock='Fill';$themeBox.Font=(New-UiFont 10)
 foreach($theme in $script:Themes){[void]$themeBox.Items.Add($theme)}
 Register-UiComboBox $themeBox
 $modelRow.Controls.Add($themeBox,3,0)
+$ctxLabel=New-Object System.Windows.Forms.Label;$ctxLabel.Text=(L 'Контекст' 'Context')
+$ctxLabel.Dock='Fill';$ctxLabel.TextAlign=[System.Drawing.ContentAlignment]::MiddleLeft;$ctxLabel.Font=(New-UiFont 9.5)
+$modelRow.Controls.Add($ctxLabel,5,0)
+$ctxBox=New-Object System.Windows.Forms.ComboBox;$ctxBox.DropDownStyle=[System.Windows.Forms.ComboBoxStyle]::DropDownList
+$ctxBox.Margin=New-Object System.Windows.Forms.Padding(0,6,0,4);$ctxBox.Dock='Fill';$ctxBox.Font=(New-UiFont 10)
+foreach($size in @(2048,4096,8192,16384,32768)){[void]$ctxBox.Items.Add([string]$size)}
+$savedCtx=0;try{$savedCtx=[int]((Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw|ConvertFrom-Json).ContextLength)}catch{}
+if($savedCtx -le 0){$savedCtx=8192}
+$ctxBox.SelectedItem=[string]$savedCtx
+if($ctxBox.SelectedIndex -lt 0){$ctxBox.SelectedItem='8192'}
+Register-UiComboBox $ctxBox
+$ctxBox.Add_SelectedIndexChanged({Save-ContextSetting ([int]$ctxBox.SelectedItem)})
+$modelRow.Controls.Add($ctxBox,6,0)
 
 $projectRow=New-Object System.Windows.Forms.TableLayoutPanel
 $projectRow.Dock='Fill';$projectRow.ColumnCount=3;$projectRow.RowCount=1;$projectRow.Margin=New-Object System.Windows.Forms.Padding(0)
@@ -865,6 +882,11 @@ function Set-ChatTextSize([float]$Size){
  $settings.ChatFontSize=$Size;$parent=Split-Path -Parent $script:SettingsPath;New-Item -ItemType Directory -Path $parent -Force|Out-Null
  [System.IO.File]::WriteAllText($script:SettingsPath,($settings|ConvertTo-Json -Depth 10),(New-Object System.Text.UTF8Encoding($false)))
  $transcript.RefreshItems()
+}
+function Save-ContextSetting([int]$Size){
+ $settings=@{};if(Test-Path -LiteralPath $script:SettingsPath){try{$existing=Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw|ConvertFrom-Json;foreach($p in $existing.PSObject.Properties){$settings[$p.Name]=$p.Value}}catch{}}
+ $settings.ContextLength=$Size;$parent=Split-Path -Parent $script:SettingsPath;New-Item -ItemType Directory -Path $parent -Force|Out-Null
+ [System.IO.File]::WriteAllText($script:SettingsPath,($settings|ConvertTo-Json -Depth 10),(New-Object System.Text.UTF8Encoding($false)))
 }
 function Save-ThemeSetting([string]$Key){
  $settings=@{}
@@ -1298,8 +1320,6 @@ Add-Content -LiteralPath `$output -Value "`r`nDIMBOX_DONE exit=`$exitCode" -Enco
   Add-TranscriptLine 'Рабочая среда' $message;$script:Current.Messages=@($script:Current.Messages)+@(@{role='assistant';content=$message});Save-CurrentSession;Refresh-Sessions;$status.Text='Рабочая среда запущена.';return $true
  }catch{$status.Text='Не удалось запустить Windows Sandbox: '+$_.Exception.Message;return $false}
 }
-function Get-UiLang {$s=$null;try{$s=Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw|ConvertFrom-Json}catch{};if($s -and [string]$s.UiLanguage -eq 'en'){return 'en'};return 'ru'}
-function L([string]$Ru,[string]$En){if((Get-UiLang) -eq 'en'){return $En};return $Ru}
 function Apply-AssistantMouseActions([string]$Text){
  $pattern='\[\[mouse:(move|left|right|scroll):(-?\d+),(-?\d+)(?:,(-?\d+))?\]\]';$dragPattern='\[\[mouse:drag:(-?\d+),(-?\d+),(-?\d+),(-?\d+)\]\]'
  $requests=[regex]::Matches($Text,$pattern);$drags=[regex]::Matches($Text,$dragPattern)
@@ -1436,7 +1456,7 @@ function Get-ExternalBytes([string]$Url,[long]$MaximumBytes){
   $hostName=$uri.DnsSafeHost.ToLowerInvariant();if($hostName -in @('localhost','localhost.localdomain') -or $hostName.EndsWith('.local')){throw 'Локальные адреса заблокированы.'}
   try{$ipLiteral=$null;if([System.Net.IPAddress]::TryParse($hostName,[ref]$ipLiteral)){$addresses=@($ipLiteral)}else{$addresses=@([System.Net.Dns]::GetHostAddresses($hostName))}}catch{throw 'Не удалось проверить адрес сайта.'}
   foreach($ip in $addresses){if($ip.IsIPv4MappedToIPv6){$ip=$ip.MapToIPv4()};$bytes=$ip.GetAddressBytes();$blocked=$ip.IsLoopback -or $ip.IsIPv6LinkLocal -or $ip.IsIPv6SiteLocal -or $ip.IsIPv6Multicast;if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6){$blocked=$blocked -or (($bytes[0] -band 0xfe) -eq 0xfc)};if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork){$blocked=$blocked -or $bytes[0] -eq 0 -or $bytes[0] -eq 10 -or $bytes[0] -eq 127 -or $bytes[0] -ge 224 -or ($bytes[0] -eq 169 -and $bytes[1] -eq 254) -or ($bytes[0] -eq 172 -and $bytes[1] -ge 16 -and $bytes[1] -le 31) -or ($bytes[0] -eq 192 -and $bytes[1] -eq 168) -or ($bytes[0] -eq 100 -and $bytes[1] -ge 64 -and $bytes[1] -le 127)};if($blocked){throw 'Локальные и частные IP-адреса заблокированы.'}}
-  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.33');$response=$null
+  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.34');$response=$null
   try{$response=$client.SendAsync($request,[System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult();$code=[int]$response.StatusCode
    if($code -in @(301,302,303,307,308)){if($hop -ge 5 -or -not $response.Headers.Location){throw 'Слишком много перенаправлений.'};$next=$response.Headers.Location;if(-not $next.IsAbsoluteUri){$next=[Uri]::new($uri,$next)};$currentUrl=$next.AbsoluteUri;continue}
    $null=$response.EnsureSuccessStatusCode();if($response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -gt $MaximumBytes){throw 'Ответ сайта превышает установленный лимит размера.'}
@@ -1729,12 +1749,12 @@ $modelTimer.Add_Tick({
   try{$results=@($script:ModelPowerShell.EndInvoke($script:ModelAsyncHandle));if($script:ModelPowerShell.Streams.Error.Count -gt 0){$record=$script:ModelPowerShell.Streams.Error[0];$exception=$record.Exception;while($exception.InnerException -and $exception.InnerException.Message){$exception=$exception.InnerException};$errorText=[string]$exception.Message}elseif($results.Count -gt 0){$result=$results[-1];if($result.PSObject.Properties['Answer']){$answer=[string]$result.Answer;$ocrFallback=[bool]$result.OcrFallback;$ocrText=[string]$result.OcrText}else{$answer=[string]$result}}}catch{$exception=$_.Exception;while($exception.InnerException -and $exception.InnerException.Message){$exception=$exception.InnerException};$errorText=[string]$exception.Message}
  if($script:ModelPowerShell){$script:ModelPowerShell.Dispose();$script:ModelPowerShell=$null};if($script:ModelRunspace){$script:ModelRunspace.Close();$script:ModelRunspace.Dispose();$script:ModelRunspace=$null};$script:ModelAsyncHandle=$null
  $script:Busy=$false;$sendButton.Enabled=$true;$newButton.Enabled=$true;$sessionList.Enabled=$true;$modelBox.Enabled=$true;Remove-ThinkingIndicator
- if($errorText){if($errorText.Length -gt 1200){$errorText=$errorText.Substring(0,1200)+'…'};$isImageError=$errorText -match 'изображени|картинк|зрением';$displayError=if($isImageError){$errorText}else{'Не удалось получить ответ от модели: '+$errorText};Add-TranscriptLine $(if($isImageError){'Изображение не отправлено'}else{'Ошибка'}) $displayError;$script:Current.Messages=@($script:Current.Messages)+@(@{role='assistant';content=$displayError});Save-CurrentSession;Refresh-Sessions;$status.Text=if($isImageError){'Выбери модель со зрением'}else{'Ошибка ответа'};Show-FirstUserMessage;return}
+ if($errorText){if($errorText.Length -gt 1200){$errorText=$errorText.Substring(0,1200)+'…'};$isImageError=$errorText -match 'изображени|картинк|зрением';$displayError=if($isImageError){$errorText}else{'Не удалось получить ответ от модели: '+$errorText};Add-TranscriptLine $(if($isImageError){'Изображение не отправлено'}else{'Ошибка'}) $displayError;$script:Current.Messages=@($script:Current.Messages)+@(@{role='assistant';content=$displayError});Save-CurrentSession;Refresh-Sessions;$status.Text=if($isImageError){'Выбери модель со зрением'}else{'Ошибка ответа'};return}
  if(-not $answer){$answer='Модель вернула пустой ответ. Проверь выбранную модель и журнал Ollama.'}
   if($ocrFallback){$answer="Внимание: модель не видит изображения. Она получила только текст, распознанный локальным OCR Windows; визуальные детали не анализировались.`n`n$answer";if($script:Current.Messages.Count){$userMessages=@($script:Current.Messages|Where-Object {$_.role -eq 'user'});$lastUserMessage=$userMessages[-1];if($lastUserMessage){$lastUserMessage.content += "`n`n[OCR Windows — распознанный текст из прикреплённых изображений:]`n$ocrText"}}}
   $script:DesktopActionsPerformed=0
   $answer=Apply-AssistantSandboxRequest $answer;$answer=Apply-AssistantMouseActions $answer;$answer=Apply-AssistantKeyboardActions $answer;$answer=Apply-AssistantBrowseRequest $answer;$answer=Apply-AssistantScreenRequest $answer
-  Add-TranscriptLine 'Dimobox' $answer;Show-FirstUserMessage;$settings=$null;try{$settings=Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json}catch{}
+  Add-TranscriptLine 'Dimobox' $answer;$settings=$null;try{$settings=Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json}catch{}
  $script:PendingEdits=Get-FileEdits $answer;$applyButton.Enabled=([bool]$settings.AllowProjectEdit -and $script:PendingEdits.Count -gt 0 -and $script:Current.Workspace -and (Test-Path -LiteralPath $script:Current.Workspace -PathType Container))
  if($script:PendingEdits.Count -gt 0 -and -not $settings.AllowProjectEdit){$status.Text='Код подготовлен. Разрешите запись в менеджере, чтобы применить файл.'}
  $script:Current.Messages=@($script:Current.Messages)+@(@{role='assistant';content=$answer});Save-CurrentSession;Refresh-Sessions;if($script:PendingEdits.Count -eq 0){$status.Text='Готово'}
@@ -1777,12 +1797,12 @@ if([bool]$settings.AllowKeyboardInput){$sys+=' Доступен ввод с кл
  $cs={param($v) if([bool]$v){'включено'}else{'выключено'}}
  $sys+=(" Полный список твоих возможностей в Dimobox Ollama и их состояние сейчас: чтение папки проекта ({0}); запись кода в проект с резервной копией ({1}); Git и GitHub ({2}); снимки экрана для анализа ({3}); управление мышью, включая перетаскивание ({4}); ввод с клавиатуры: печать текста и сочетания клавиш ({5}); интернет: поиск, чтение страниц, скачивание файлов и открытие страниц в браузере пользователя ({6}); выполнение команд cmd и PowerShell ({7}); выполнение команд от имени администратора с запросом UAC ({8}); изолированная Windows Sandbox без сети ({9}). Всегда доступны: прикреплённые файлы и изображения, PDF и документы Office, локальный OCR Windows, голосовой ввод пользователя RU/EN, сохранённые сессии и команды со слэшем. Если для задачи нужна выключенная возможность, скажи пользователю, какой именно переключатель включить на вкладке «Разрешения» менеджера, или предложи команду /allow all. Не утверждай, что не умеешь то, что просто выключено." -f (& $cs $settings.AllowProjectRead),(& $cs $settings.AllowProjectEdit),(& $cs $settings.AllowGit),(& $cs $settings.AllowDesktopView),(& $cs $settings.AllowDesktopControl),(& $cs $settings.AllowKeyboardInput),(& $cs $settings.AllowInternet),((& $cs ([bool]$settings.AllowHostShell -or [bool]$settings.AutoApproveAutopilot))),(& $cs $settings.AllowElevatedRun),(& $cs $settings.AllowSandboxRun))
  $sys+=' У тебя всегда есть инструменты draw, video_frames и transcribe_audio (работают без интернета). draw принимает полный SVG-код и сохраняет чертёж в файл: диаграммы, схемы, графики функций (парабола, гипербола, синусоида), таблицы, геометрические фигуры с обозначениями, углами и градусами, иллюстрации к физике и алгебре. Формулы в обычном тексте пиши в LaTeX и оборачивай в $...$ (в строке) или $$...$$ (отдельной строкой) — чат сам красиво показывает дроби (\frac), корни (\sqrt), степени и индексы (^{} и _{}), греческие буквы (\alpha, \omega), векторы (\vec), интегралы, суммы и тригонометрию. Для точных графиков и картинок с формулами можешь делать PNG через Python + matplotlib (mathtext) инструментами run_cmd или run_ubuntu. video_frames разбирает видео на кадры (они показываются тебе как изображения, если у модели есть зрение) и извлекает звук; transcribe_audio офлайн превращает речь из аудио/видео в текст — вместе это полный разбор видео: что происходит и что говорят. ЗОЛОТОЕ ПРАВИЛО: когда создаёшь любой файл (картинку, чертёж, документ, архив, программу) — всегда пиши его полный путь отдельной строкой в ответе: чат превратит путь в миниатюру изображения или карточку файла с меню (открыть, отправить, сохранить).'
- $sys+=' РЕЦЕПТ САМОРЕЛИЗА Dimobox (ты можешь улучшать само это приложение и выпускать его новые версии): исходники — репозиторий github.com/Dimobox-official/dimobox-ollama (клонируй в рабочую папку, если её там нет). Порядок строго такой: 1) внеси правки в код; 2) подними версию ВЕЗДЕ разом: Dimobox-Ollama-Setup.wxs, Dimobox-Ollama-Chat-GUI.ps1, Dimobox-Ollama-Manager.ps1, Build-MSI.ps1 (строка вида 1.0.33); 3) проверь синтаксис каждого ps1 парсером PowerShell; 4) собери: powershell -NoProfile -ExecutionPolicy Bypass -File Build-MSI.ps1 — MSI появится в dist\; 5) убедись, что MSI создан и больше 2 МБ; 6) git add -A, git commit, git push; 7) gh release create v<версия> dist\<msi> --repo Dimobox-official/dimobox-ollama --title ... --notes ...; 8) покажи пользователю ссылку на релиз. НИКОГДА не выкладывай релиз, не собрав и не проверив MSI. Если сборка упала — сначала почини, потом повтори.'
+ $sys+=' РЕЦЕПТ САМОРЕЛИЗА Dimobox (ты можешь улучшать само это приложение и выпускать его новые версии): исходники — репозиторий github.com/Dimobox-official/dimobox-ollama (клонируй в рабочую папку, если её там нет). Порядок строго такой: 1) внеси правки в код; 2) подними версию ВЕЗДЕ разом: Dimobox-Ollama-Setup.wxs, Dimobox-Ollama-Chat-GUI.ps1, Dimobox-Ollama-Manager.ps1, Build-MSI.ps1 (строка вида 1.0.34); 3) проверь синтаксис каждого ps1 парсером PowerShell; 4) собери: powershell -NoProfile -ExecutionPolicy Bypass -File Build-MSI.ps1 — MSI появится в dist\; 5) убедись, что MSI создан и больше 2 МБ; 6) git add -A, git commit, git push; 7) gh release create v<версия> dist\<msi> --repo Dimobox-official/dimobox-ollama --title ... --notes ...; 8) покажи пользователю ссылку на релиз. НИКОГДА не выкладывай релиз, не собрав и не проверив MSI. Если сборка упала — сначала почини, потом повтори.'
  $sys+=' Команды, которые может вводить пользователь (ты их не выполняешь, но можешь подсказывать): /new — новый чат; /screen — снимок экрана; /sandbox run <команда> — команда в изолированной Windows Sandbox без сети; /sandbox read — лог песочницы; /git status, /git diff, /git commit <тема>, /git push, /git publish private|public — Git и GitHub; /browse <url> — открыть страницу в браузере; /mouse, /type, /key — мышь, перетаскивание и клавиатура; /allow all — включить все разрешения; /stop — остановить автопилот; /help — список команд.'
  if($script:Current.Workspace){$sys+=" Рабочая папка проекта: $($script:Current.Workspace). Изменения файлов применяются только после нажатия кнопки пользователем."}
  foreach($pluginPrompt in $script:PluginApi.Prompts){$sys+="`n$pluginPrompt"}
   $apiMessages=@(@{role='system';content=$sys})+@($script:Current.Messages | Select-Object -Last 24)
-  $request=@{Model=$chosenModel;Messages=$apiMessages;Images=$imagePaths;UseOcrFallback=$UseOcrFallback;EnableWebTools=[bool]$settings.AllowInternet;EnableShellTools=([bool]$settings.AllowHostShell -or [bool]$settings.AutoApproveAutopilot);EnableElevatedTools=[bool]$settings.AllowElevatedRun;Workspace=[string]$script:Current.Workspace}
+  $request=@{ContextLength=[int]$ctxBox.SelectedItem;Model=$chosenModel;Messages=$apiMessages;Images=$imagePaths;UseOcrFallback=$UseOcrFallback;EnableWebTools=[bool]$settings.AllowInternet;EnableShellTools=([bool]$settings.AllowHostShell -or [bool]$settings.AutoApproveAutopilot);EnableElevatedTools=[bool]$settings.AllowElevatedRun;Workspace=[string]$script:Current.Workspace}
  try{
   $workerScript=@'
 param($request,$settingsPath,$uiForm)
@@ -1798,10 +1818,10 @@ function Invoke-OllamaPost([string]$Uri,$Object,[int]$TimeoutSeconds=1800){
  try{$json=ConvertTo-Json -InputObject $Object -Depth 40 -Compress;$bytes=[System.Text.Encoding]::UTF8.GetBytes($json);$content=[System.Net.Http.ByteArrayContent]::new($bytes);$content.Headers.ContentType=[System.Net.Http.Headers.MediaTypeHeaderValue]::Parse('application/json; charset=utf-8');$response=$client.PostAsync($Uri,$content).GetAwaiter().GetResult();$text=$response.Content.ReadAsStringAsync().GetAwaiter().GetResult();if(-not $response.IsSuccessStatusCode){throw "Ollama вернула HTTP $([int]$response.StatusCode): $text"};return (ConvertFrom-Json -InputObject $text)}finally{if($response){$response.Dispose()};if($content){$content.Dispose()};$client.Dispose()}
 }
 $imagePaths=@($request.Images)
+$modelInfo=Invoke-OllamaPost 'http://127.0.0.1:11434/api/show' @{model=$request.Model} 20
 $ocrText=''
 if($imagePaths.Count -gt 0){
  if($imagePaths.Count -gt 32){throw 'Можно прикрепить не более 32 изображений за один запрос.'}
- $modelInfo=Invoke-OllamaPost 'http://127.0.0.1:11434/api/show' @{model=$request.Model} 20
  if(@($modelInfo.capabilities) -notcontains 'vision'){
   if(-not $request.UseOcrFallback){throw "Модель «$($request.Model)» не умеет видеть изображения. Выбери модель со зрением или подтверди OCR перед отправкой."}
   $ocrParts=New-Object System.Collections.Generic.List[string];$ocrBudget=120000
@@ -1842,14 +1862,17 @@ if([bool]$request.EnableElevatedTools){$toolDefinitions+=@(
  @{type='function';function=@{name='run_cmd_admin';description='Run one Windows cmd.exe command as administrator on the user PC and return its exit code and output. Windows always shows a UAC prompt that the user must accept; use only when regular rights are not enough. Non-interactive: use silent flags. 10 minute timeout.';parameters=@{type='object';properties=@{command=@{type='string';description='Full cmd.exe command line'}};required=@('command')}}},
  @{type='function';function=@{name='run_powershell_admin';description='Run one PowerShell command as administrator on the user PC and return its exit code and output. Windows always shows a UAC prompt that the user must accept; use only when regular rights are not enough. Non-interactive: use silent flags. 10 minute timeout.';parameters=@{type='object';properties=@{command=@{type='string';description='PowerShell command text'}};required=@('command')}}}
 )}
-$toolsEnabled=$toolDefinitions.Count -gt 0
-$maxRounds=if([bool]$request.EnableShellTools){32}else{12}
-$maxCalls=if([bool]$request.EnableShellTools){48}else{16}
+$toolsEnabled=@($modelInfo.capabilities) -contains 'tools'
+$ctxValue=[int]$request.ContextLength;if($ctxValue -lt 512){$ctxValue=8192}
+$maxRounds=if([bool]$request.EnableShellTools){8}else{6}
+$maxCalls=if([bool]$request.EnableShellTools){16}else{8}
 $toolCallCount=0
 for($round=0;$round -lt $maxRounds;$round++){
- $body=@{model=$request.Model;messages=$messages;stream=$false;think=$false};if($toolsEnabled){$body.tools=$toolDefinitions}
- $response=Invoke-OllamaPost 'http://127.0.0.1:11434/api/chat' $body 1800
- $calls=@($response.message.tool_calls)
+ $body=@{model=$request.Model;messages=$messages;stream=$false;options=@{num_predict=2048;num_ctx=$ctxValue}}
+ if(@($modelInfo.capabilities) -contains 'thinking'){$body.think=$false}
+ if($toolsEnabled){$body.tools=$toolDefinitions}
+ $response=Invoke-OllamaPost 'http://127.0.0.1:11434/api/chat' $body 300
+ $calls=@($response.message.tool_calls | Where-Object { $_ -and $_.function.name })
  if(-not $toolsEnabled -or $calls.Count -eq 0){return [pscustomobject]@{Answer=[string]$response.message.content;OcrFallback=([bool]$request.UseOcrFallback -and $ocrText.Length -gt 0);OcrText=$ocrText}}
  $messages+=@($response.message)
  foreach($call in $calls){

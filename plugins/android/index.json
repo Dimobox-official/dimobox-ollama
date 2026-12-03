@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "catalog_owner": "Dimobox",
+  "description": "Каталог плагинов для Android-приложения. Формат JSON-плагинов: http или prompt (см. PLUGIN_API.md). Каждая запись закрепляет commit и SHA-256 файла. Запись добавляет владелец после проверки исходника.",
+  "entries": [
+    {
+      "name": "currency",
+      "title": "Курсы валют (ЦБ РФ)",
+      "desc": "Official daily exchange rates of the Central Bank of Russia (USD, EUR, CNY and more)",
+      "owner": "Dimobox-official",
+      "repo": "dimobox-ollama",
+      "commit": "b795bba3420a84adf7a3d5ff4272a0e4e098b4a3",
+      "file": "plugins/android/currency.json",
+      "sha256": "c0a2fa271e0223d40dbaff0687f7f2213c890a145425e3333b77c478a42d0db6"
+    },
+    {
+      "name": "gamedev",
+      "title": "GameDev: свой 3D-движок",
+      "desc": "GameDev mode: guides the agent to build a custom C++/OpenGL ES 3D engine and game on this device, iteration by iteration",
+      "owner": "Dimobox-official",
+      "repo": "dimobox-ollama",
+      "commit": "b795bba3420a84adf7a3d5ff4272a0e4e098b4a3",
+      "file": "plugins/android/gamedev.json",
+      "sha256": "4a0082b575fa1b30187e7751056516bd5d409e607b6b4e4e2b7d0144420204a2"
+    },
+    {
+      "name": "photo3d",
+      "title": "Фото → 3D (через ПК)",
+      "desc": "Generate a 3D model (GLB) from a photo via the photo3d server running on your PC. Replace 192.168.1.100 with your PC IP. Phone and PC must be in the same network.",
+      "owner": "Dimobox-official",
+      "repo": "dimobox-ollama",
+      "commit": "b795bba3420a84adf7a3d5ff4272a0e4e098b4a3",
+      "file": "plugins/android/photo3d.json",
+      "sha256": "e73c85a90f3fc2f265ba4f72cfb3c2c205f91c3126ca7dfc13062af162be9fd2"
+    },
+    {
+      "name": "time",
+      "title": "Мировое время",
+      "desc": "Current time in a timezone, e.g. Europe/Moscow, Asia/Tokyo",
+      "owner": "Dimobox-official",
+      "repo": "dimobox-ollama",
+      "commit": "b795bba3420a84adf7a3d5ff4272a0e4e098b4a3",
+      "file": "plugins/android/time.json",
+      "sha256": "0fcb145d35ccb038b5de3a5c9f36c0f0e0b9da22b479bc3f1894f93d98605473"
+    },
+    {
+      "name": "translate",
+      "title": "Переводчик (MyMemory)",
+      "desc": "Translate text between languages, e.g. from=en to=ru",
+      "owner": "Dimobox-official",
+      "repo": "dimobox-ollama",
+      "commit": "b795bba3420a84adf7a3d5ff4272a0e4e098b4a3",
+      "file": "plugins/android/translate.json",
+      "sha256": "fb9889d20117a54ed94623f32f431e2a23449e01a6568338966b45d1a0a57871"
+    },
+    {
+      "name": "weather",
+      "title": "Погода (wttr.in)",
+      "desc": "Current weather and forecast for a city. City name in English works best.",
+      "owner": "Dimobox-official",
+      "repo": "dimobox-ollama",
+      "commit": "b795bba3420a84adf7a3d5ff4272a0e4e098b4a3",
+      "file": "plugins/android/weather.json",
+      "sha256": "4fbc21f7fcaefc2e7404582af6f5c7d04684099fa0243136eb28ae721145fa06"
+    },
+    {
+      "name": "websearch",
+      "title": "Поиск (DuckDuckGo)",
+      "desc": "Instant answer and related topics for a search query via DuckDuckGo",
+      "owner": "Dimobox-official",
+      "repo": "dimobox-ollama",
+      "commit": "b795bba3420a84adf7a3d5ff4272a0e4e098b4a3",
+      "file": "plugins/android/websearch.json",
+      "sha256": "c08506608f767b2c10d6cd00359b47cff23c3af2771d7c2a6fb940461943e1e7"
+    },
+    {
+      "name": "wikipedia",
+      "title": "Википедия (кратко)",
+      "desc": "Short summary of a Russian Wikipedia article",
+      "owner": "Dimobox-official",
+      "repo": "dimobox-ollama",
+      "commit": "b795bba3420a84adf7a3d5ff4272a0e4e098b4a3",
+      "file": "plugins/android/wikipedia.json",
+      "sha256": "ddd281cd7ebeef4f68b7a3f7c5f2036ee49ee3a43bdccaa0649373923d8e15c2"
+    },
+    {
+      "name": "windev",
+      "title": "WinDev: пишем .exe (mingw+Winlator)",
+      "desc": "Windows .exe development mode on Android: agent writes C/C++, cross-compiles with mingw-w64 in Termux, tests via Winlator and screenshots",
+      "owner": "Dimobox-official",
+      "repo": "dimobox-ollama",
+      "commit": "b795bba3420a84adf7a3d5ff4272a0e4e098b4a3",
+      "file": "plugins/android/windev.json",
+      "sha256": "036689f1f57668c57fb1b66042dedec5a80b262be99a8a7f12dac3f3e21b8227"
+    }
+  ]
+}

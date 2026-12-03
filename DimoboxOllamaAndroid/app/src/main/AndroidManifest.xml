@@ -9,6 +9,10 @@
 
     <queries>
         <package android:name="com.termux" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application
@@ -42,9 +46,9 @@
                 android:resource="@xml/accessibility_config" />
         </service>
 
-        <service
-            android:name=".TermuxResultService"
-            android:exported="true" />
+        <receiver
+            android:name=".TermuxResultReceiver"
+            android:exported="false" />
 
         <activity
             android:name=".TerminalActivity"

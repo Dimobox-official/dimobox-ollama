@@ -74,7 +74,7 @@ class MainActivity : AppCompatActivity() {
         get() = prefs.getString("local_model", null)
         set(value) = prefs.edit().putString("local_model", value).apply()
     private var ctxSize: Int
-        get() = prefs.getInt("ctx_size", 2048)
+        get() = prefs.getInt("ctx_size", 8192)
         set(value) = prefs.edit().putInt("ctx_size", value).apply()
     private var agentRounds: Int
         get() = prefs.getInt("agent_rounds", 8)
@@ -202,6 +202,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        // Termux-режим включён по умолчанию: при установленном Termux просим разрешение один раз.
+        if (TermuxBridge.isInstalled(this) && !TermuxBridge.permissionGranted(this) && !prefs.getBoolean("termux_perm_asked", false)) {
+            prefs.edit().putBoolean("termux_perm_asked", true).apply()
+            requestTermuxPermission.launch(TermuxBridge.PERMISSION_RUN_COMMAND)
+        }
 
         modelSpinner = findViewById(R.id.modelSpinner)
         settingsButton = findViewById(R.id.settingsButton)
@@ -341,10 +347,18 @@ class MainActivity : AppCompatActivity() {
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.dimobox_muted))
             setPadding(0, 12, 0, 0)
         }
+        autopilotLabel = autopilotInfo
         val autopilotButton = Button(this).apply {
             text = getString(R.string.autopilot_button)
             setOnClickListener {
-                startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(R.string.autopilot_button)
+                    .setMessage(R.string.autopilot_setup)
+                    .setPositiveButton(R.string.autopilot_settings) { _, _ ->
+                        startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }
+                    .setNeutralButton(R.string.app_info) { _, _ -> openAppInfo() }
+                    .setNegativeButton(android.R.string.cancel, null).show()
             }
         }
         val pluginsButton = Button(this).apply {
@@ -377,6 +391,10 @@ class MainActivity : AppCompatActivity() {
         layout.addView(autopilotInfo)
         layout.addView(autopilotButton)
         layout.addView(pluginsButton)
+        layout.addView(Button(this).apply {
+            setText(R.string.plugin_store)
+            setOnClickListener { showPluginStore() }
+        })
         layout.addView(terminalButton)
         layout.addView(adbButton)
         layout.addView(advancedButton)
@@ -391,7 +409,7 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(R.string.server_url)
             .setMessage(R.string.server_help)
-            .setView(layout)
+            .setView(ScrollView(this).apply { addView(layout) })
             .setPositiveButton(R.string.save) { _, _ ->
                 val url = input.text.toString().trim()
                 if (url.isNotEmpty()) serverUrl = url
@@ -401,7 +419,29 @@ class MainActivity : AppCompatActivity() {
             }
             .setNeutralButton(R.string.download_vision) { _, _ -> showVisionModelChoices() }
             .setNegativeButton(R.string.cancel, null)
+            .setOnDismissListener { autopilotLabel = null }
             .show()
+    }
+
+    private var autopilotLabel: TextView? = null
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) updateAutopilotLabel()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateAutopilotLabel()
+    }
+
+    private fun updateAutopilotLabel() {
+        autopilotLabel?.setText(if (PhoneAgentService.isEnabled()) R.string.autopilot_on else R.string.autopilot_off)
+    }
+
+    private fun openAppInfo() {
+        startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.parse("package:$packageName")))
     }
 
     private fun requestBatteryWhitelist() {
@@ -412,7 +452,7 @@ class MainActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setMessage(R.string.battery_hint)
-            .setPositiveButton(R.string.battery_button) { _, _ ->
+            .setPositiveButton(android.R.string.ok) { _, _ ->
                 try {
                     startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                         data = android.net.Uri.parse("package:$packageName")
@@ -420,7 +460,7 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) {
                     try {
                         startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                    } catch (_: Exception) { }
+                    } catch (_: android.content.ActivityNotFoundException) { openAppInfo() }
                 }
             }
             .setNegativeButton(R.string.cancel, null)
@@ -473,11 +513,11 @@ class MainActivity : AppCompatActivity() {
         layout.addView(termuxInfo)
         AlertDialog.Builder(this)
             .setTitle(R.string.advanced_button)
-            .setView(layout)
+            .setView(ScrollView(this).apply { addView(layout) })
             .setPositiveButton(R.string.save) { _, _ ->
-                ctxSize = ctxField.text.toString().toIntOrNull()?.coerceIn(512, 32768) ?: 2048
+                ctxSize = ctxField.text.toString().toIntOrNull()?.coerceIn(512, 32768) ?: 8192
                 agentRounds = roundsField.text.toString().toIntOrNull()?.coerceIn(1, 64) ?: 8
-                maxTokens = tokensField.text.toString().toIntOrNull()?.coerceIn(128, 8192) ?: 1024
+                maxTokens = tokensField.text.toString().toIntOrNull()?.coerceIn(128, 32768) ?: 1024
                 prefs.edit().putBoolean("shell_enabled", shellCheck.isChecked).apply()
                 if (termuxCheck.isChecked) {
                     if (termuxInstalled && !TermuxBridge.permissionGranted(this)) {
@@ -542,11 +582,80 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showPluginStore() {
+        val progress = AlertDialog.Builder(this).setTitle(R.string.plugin_store)
+            .setMessage(R.string.plugin_loading).show()
+        Thread {
+            val result = runCatching { PluginStore.fetchCatalog(this) }
+            ui.post {
+                if (isFinishing || isDestroyed || !progress.isShowing) return@post
+                progress.dismiss()
+                result.onFailure { showStoreError(it) }.onSuccess { catalog ->
+                    catalog.offlineReason?.let {
+                        Toast.makeText(this, getString(R.string.plugin_fallback, it), Toast.LENGTH_LONG).show()
+                    }
+                    val entries = catalog.entries
+                    val dialog = AlertDialog.Builder(this).setTitle(R.string.plugin_store)
+                        .setNegativeButton(android.R.string.cancel, null)
+                    if (entries.isEmpty()) dialog.setMessage(R.string.plugin_empty)
+                    else dialog.setItems(entries.map { e ->
+                        val state = when {
+                            !PluginStore.isInstalled(e) -> ""
+                            PluginTools.isEnabled(e.name) -> " · " + getString(R.string.plugin_active)
+                            else -> " · " + getString(R.string.plugin_installed)
+                        }
+                        e.title + state
+                    }.toTypedArray()) { _, i -> showStoreEntry(entries[i]) }
+                    dialog.show()
+                }
+            }
+        }.start()
+    }
+
+    private fun showStoreError(e: Throwable) {
+        AlertDialog.Builder(this).setTitle(R.string.plugin_store).setMessage(e.localizedMessage)
+            .setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    private fun showStoreEntry(e: PluginStore.Entry) {
+        val installed = PluginStore.isInstalled(e)
+        val enabled = installed && PluginTools.isEnabled(e.name)
+        val action = when {
+            enabled -> R.string.plugin_disable
+            installed -> R.string.plugin_enable
+            else -> R.string.plugin_install_enable
+        }
+        AlertDialog.Builder(this).setTitle(e.title).setMessage(e.desc + "\n\n" + e.source)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(action) { _, _ ->
+                if (installed) {
+                    PluginTools.setEnabled(e.name, !enabled)
+                    showPluginsDialog()
+                } else {
+                    val progress = AlertDialog.Builder(this).setTitle(e.title)
+                        .setMessage(R.string.plugin_downloading).setCancelable(false).show()
+                    Thread {
+                        val result = runCatching { PluginStore.install(this, e) }
+                        ui.post {
+                            if (!isFinishing && !isDestroyed) {
+                                progress.dismiss()
+                                result.onFailure { showStoreError(it) }.onSuccess {
+                                    PluginTools.reload(this)
+                                    PluginTools.setEnabled(e.name, true)
+                                    showPluginsDialog()
+                                }
+                            }
+                        }
+                    }.start()
+                }
+            }.show()
+    }
+
     private fun showPluginsDialog() {
         PluginTools.reload(this)
         val plugins = PluginTools.all()
         if (plugins.isEmpty()) {
-            statusText.text = getString(R.string.plugins_empty)
+            showPluginStore()
             return
         }
         val layout = LinearLayout(this).apply {
@@ -569,6 +678,7 @@ class MainActivity : AppCompatActivity() {
         })
         AlertDialog.Builder(this)
             .setTitle(R.string.plugins_title)
+            .setNeutralButton("Магазин") { _, _ -> showPluginStore() }
             .setView(layout)
             .setPositiveButton(R.string.save, null)
             .show()
@@ -686,7 +796,12 @@ class MainActivity : AppCompatActivity() {
                     statusText.text = getString(R.string.store_invalid_url)
                     return@setPositiveButton
                 }
-                downloadLocalModel(LocalModels.ModelInfo(fileName, fileName, url, 0))
+                downloadLocalModel(
+                    LocalModels.ModelInfo(
+                        fileName, fileName, url, 0, "", "", "",
+                        LocalModels.guessTemplate(fileName)
+                    )
+                )
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
@@ -767,35 +882,68 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun downloadLocalModel(info: LocalModels.ModelInfo) {
-        if (busy) return
+        if (busy) {
+            // Раньше здесь просто ничего не происходило — и казалось, что скачивание не началось.
+            statusText.text = getString(R.string.local_busy)
+            return
+        }
+        val required = LocalModels.requiredBytes(info)
+        val stat = android.os.StatFs(LocalModels.modelsDir(this).absolutePath)
+        val free = stat.availableBytes
+        if (free in 1 until required) {
+            val msg = getString(R.string.local_no_space, formatSize(required), formatSize(free))
+            statusText.text = msg
+            showTextDialog(getString(R.string.download_error), msg)
+            return
+        }
         busy = true
         sendButton.text = getString(R.string.stop)
         cancelled.set(false)
+        statusText.text = getString(R.string.local_downloading)
         Thread {
             var error: String? = null
             try {
-                LocalModels.download(this, info, cancelled) { done, total ->
+                LocalModels.download(this, info, cancelled) { done, total, label ->
                     val mb = if (total > 0) " ${done / 1048576}/${total / 1048576} МБ" else " ${done / 1048576} МБ"
-                    ui.post { statusText.text = getString(R.string.local_downloading) + mb }
+                    val pct = if (total > 0) " (" + (done * 100 / total) + "%)" else ""
+                    val shortLabel = if (label.contains("проектор")) "проектор зрения" else ""
+                    val prefix = if (shortLabel.isEmpty()) getString(R.string.local_downloading)
+                    else shortLabel + ":"
+                    ui.post { statusText.text = prefix + mb + pct }
                 }
             } catch (e: Exception) {
-                if (!cancelled.get()) error = e.message
+                if (!cancelled.get()) error = e.message ?: e.javaClass.simpleName
             }
             ui.post {
                 busy = false
                 sendButton.text = getString(R.string.send)
                 when {
                     cancelled.get() -> statusText.text = getString(R.string.stopped)
-                    error != null -> statusText.text = error
+                    error != null -> {
+                        statusText.text = error
+                        showTextDialog(
+                            getString(R.string.download_error),
+                            error + "\n\n" + info.title + "\n" + info.url +
+                                "\n\nСкачивание можно продолжить кнопкой «Локальные модели…» — недокачанный файл сохраняется."
+                        )
+                    }
                     else -> {
                         localModelPath = LocalModels.pathOf(this@MainActivity, info)
                         localMode = true
                         refreshModeUi()
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Модель скачана: " + info.title, Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
             }
         }.start()
     }
+
+    private fun formatSize(bytes: Long): String =
+        if (bytes >= 1073741824L) String.format("%.1f ГБ", bytes / 1073741824.0)
+        else "${bytes / 1048576} МБ"
 
     private fun showVisionModelChoices() {
         val models = arrayOf("qwen2.5vl:3b (~3 ГБ)", "llava:7b (~4,7 ГБ)")
@@ -1033,13 +1181,35 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- Чат ----------
 
+    /** Мысли модели (блоки <think>...</think>) выводятся мелким серым текстом, как в других чатах. */
+    private fun renderAnswer(text: String): CharSequence {
+        if (!text.contains("<think>")) return text
+        val sb = android.text.SpannableStringBuilder()
+        val re = Regex("<think>([\\s\\S]*?)(?:</think>|$)")
+        var last = 0
+        for (m in re.findAll(text)) {
+            sb.append(text.substring(last, m.range.first))
+            val thought = m.groupValues[1].trim()
+            if (thought.isNotEmpty()) {
+                val start = sb.length
+                sb.append(thought)
+                sb.setSpan(android.text.style.ForegroundColorSpan(ContextCompat.getColor(this, R.color.dimobox_muted)), start, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(android.text.style.RelativeSizeSpan(0.8f), start, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.append("\n\n")
+            }
+            last = m.range.last + 1
+        }
+        sb.append(text.substring(last))
+        return sb
+    }
+
     private fun addBubble(text: String, isUser: Boolean, imagePath: String? = null): TextView {
         val row = LayoutInflater.from(this).inflate(R.layout.item_message, chatContainer, false) as LinearLayout
         val bubble = row.findViewById<LinearLayout>(R.id.bubble)
         val view = row.findViewById<TextView>(R.id.messageText)
         val imageView = row.findViewById<ImageView>(R.id.messageImage)
         view.tag = text // исходный текст для меню и медиа
-        view.text = if (isUser) text else MediaTools.mathToUnicode(text)
+        view.text = if (isUser) text else renderAnswer(MediaTools.mathToUnicode(text))
         bubble.setBackgroundResource(if (isUser) R.drawable.bg_bubble_user else R.drawable.bg_bubble_assistant)
         row.gravity = if (isUser) Gravity.END else Gravity.START
         if (imagePath != null && java.io.File(imagePath).exists()) {
@@ -1296,7 +1466,7 @@ class MainActivity : AppCompatActivity() {
                 var done = false
                 while (!done && round < agentRounds && !cancelled.get()) {
                     round++
-                    val prompt = LocalModels.buildChatMlPrompt(session.messages, maxMessages = 24, toolsEnabled = true)
+                    val useImage = round == 1 && imagePath != null && visionReady
                     val roundBuffer = StringBuilder()
                     ui.post {
                         statusText.text = getString(R.string.thinking)
@@ -1308,24 +1478,50 @@ class MainActivity : AppCompatActivity() {
                             assistantBuffer.append(piece)
                             val display = MediaTools.mathToUnicode(LocalModels.stripToolMarkup(roundBuffer.toString()))
                             ui.post {
-                                assistantView?.text = display
+                                assistantView?.text = renderAnswer(display)
                                 scrollDown()
                             }
                             return !cancelled.get()
                         }
                     }
-                    val ok = if (round == 1 && imagePath != null && visionReady) {
-                        LlamaBridge.nativeGenerateImage(llmHandle, prompt, imagePath, maxTokens, tokenCallback)
-                    } else {
-                        LlamaBridge.nativeGenerate(llmHandle, prompt, maxTokens, tokenCallback)
+                    val messages = session.messages
+                    var historySize = minOf(24, messages.length())
+                    var includeTools = true
+                    while (!cancelled.get()) {
+                        val prompt = LocalModels.buildPrompt(messages, historySize, includeTools,
+                            modelInfo?.template ?: LocalModels.TEMPLATE_CHATML, useImage)
+                        try {
+                            val ok = if (useImage && imagePath != null) {
+                                LlamaBridge.nativeGenerateImage(llmHandle, prompt, imagePath, maxTokens, tokenCallback)
+                            } else {
+                                LlamaBridge.nativeGenerate(llmHandle, prompt, maxTokens, tokenCallback)
+                            }
+                            if (!ok) throw IllegalStateException(getString(R.string.local_decode_failed))
+                            if (roundBuffer.isBlank() && !cancelled.get()) {
+                                throw IllegalStateException(getString(R.string.local_empty_reply))
+                            }
+                            break
+                        } catch (e: PromptTooLongException) {
+                            // Drop an old turn from the prompt only. Keep the current user request and tool results together.
+                            val nextUser = (messages.length() - historySize + 1 until messages.length())
+                                .firstOrNull { messages.getJSONObject(it).optString("role") == "user" }
+                            when {
+                                nextUser != null -> historySize = messages.length() - nextUser
+                                includeTools -> {
+                                    includeTools = false
+                                    historySize = minOf(24, messages.length())
+                                }
+                                else -> throw IllegalArgumentException(getString(R.string.local_prompt_too_long, e.message))
+                            }
+                        }
                     }
-                    if (!ok && !cancelled.get() && roundBuffer.isEmpty()) throw RuntimeException("Ошибка генерации")
+                    if (cancelled.get()) break
 
                     val answer = roundBuffer.toString()
                     session.messages.put(JSONObject().put("role", "assistant").put("content", answer))
                     store.save()
 
-                    val call = LocalModels.parseToolCall(answer)
+                    val call = if (includeTools) LocalModels.parseToolCall(answer) else null
                     if (call == null || cancelled.get()) {
                         done = true
                     } else {
@@ -1363,7 +1559,7 @@ class MainActivity : AppCompatActivity() {
                         lastView?.let { v ->
                             val full = LocalModels.stripToolMarkup(assistantBuffer.toString())
                             v.tag = full
-                            v.text = MediaTools.mathToUnicode(full)
+                            v.text = renderAnswer(MediaTools.mathToUnicode(full))
                             finalizeAssistantMedia(v)
                         }
                         store.save()
@@ -1444,7 +1640,7 @@ class MainActivity : AppCompatActivity() {
                     onDelta = { delta ->
                         assistantBuffer.append(delta)
                         ui.post {
-                            assistantView?.text = MediaTools.mathToUnicode(assistantBuffer.toString())
+                            assistantView?.text = renderAnswer(MediaTools.mathToUnicode(assistantBuffer.toString()))
                             scrollDown()
                         }
                     },
@@ -1469,7 +1665,7 @@ class MainActivity : AppCompatActivity() {
                     else -> {
                         lastView?.let { v ->
                             v.tag = answer
-                            v.text = MediaTools.mathToUnicode(answer)
+                            v.text = renderAnswer(MediaTools.mathToUnicode(answer))
                             finalizeAssistantMedia(v)
                         }
                         session.messages.put(JSONObject().put("role", "assistant").put("content", answer))

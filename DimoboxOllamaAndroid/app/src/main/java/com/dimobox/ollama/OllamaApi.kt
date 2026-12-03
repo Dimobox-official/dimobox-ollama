@@ -145,27 +145,18 @@ object OllamaApi {
                 .put("required", JSONArray().put(required))))
     }
 
-    private val visionCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-
-    /** Проверяет через /api/show, умеет ли модель видеть изображения. */
-    private fun hasVision(base: String, model: String): Boolean {
-        visionCache[model]?.let { return it }
-        val result = try {
-            val conn = open(base, "/api/show", "POST")
+    private fun modelCapabilities(base: String, model: String): Set<String> {
+        val conn = open(base, "/api/show", "POST")
+        try {
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8)
                 .use { it.write(JSONObject().put("model", model).toString()) }
-            val ok = conn.responseCode == 200 && run {
-                val caps = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                    .optJSONArray("capabilities") ?: JSONArray()
-                (0 until caps.length()).any { caps.optString(it) == "vision" }
-            }
+            if (conn.responseCode != 200) return emptySet()
+            val caps = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                .optJSONArray("capabilities") ?: return emptySet()
+            return (0 until caps.length()).map { caps.getString(it) }.toSet()
+        } finally {
             conn.disconnect()
-            ok
-        } catch (_: Exception) {
-            false
         }
-        visionCache[model] = result
-        return result
     }
 
     /**
@@ -182,13 +173,14 @@ object OllamaApi {
         onTool: (String) -> Unit
     ): String {
         val answer = StringBuilder()
+        val capabilities = modelCapabilities(base, model)
         var round = 0
         while (round < 12) {
             round++
             if (cancelled.get()) break
             val toolCalls = JSONArray()
             val roundText = StringBuilder()
-            streamChat(base, model, messages, enableTools, cancelled,
+            streamChat(base, model, messages, enableTools && "tools" in capabilities, "thinking" in capabilities, cancelled,
                 onDelta = { d -> roundText.append(d); answer.append(d); onDelta(d) },
                 onToolCalls = { tc -> for (i in 0 until tc.length()) toolCalls.put(tc.getJSONObject(i)) })
             if (cancelled.get()) break
@@ -210,7 +202,7 @@ object OllamaApi {
                 }
                 messages.put(JSONObject().put("role", "tool").put("name", name).put("content", result))
                 // Скриншот с устройства — изображением для vision-модели.
-                if (name == "adb_screenshot" && result.startsWith("SHOT:") && hasVision(base, model)) {
+                if (name == "adb_screenshot" && result.startsWith("SHOT:") && "vision" in capabilities) {
                     val shotPath = result.lineSequence().firstOrNull()
                         ?.removePrefix("SHOT:")?.trim().orEmpty()
                     if (java.io.File(shotPath).isFile) {
@@ -223,7 +215,7 @@ object OllamaApi {
                     }
                 }
                 // Кадры из видео — отдельным сообщением с изображениями для vision-моделей.
-                if (name == "video_frames" && result.contains("FRAME:") && hasVision(base, model)) {
+                if (name == "video_frames" && result.contains("FRAME:") && "vision" in capabilities) {
                     val frames = Regex("(?m)^FRAME:(.+)$").findAll(result)
                         .map { it.groupValues[1].trim() }
                         .filter { java.io.File(it).isFile }
@@ -249,6 +241,7 @@ object OllamaApi {
         model: String,
         messages: JSONArray,
         enableTools: Boolean,
+        supportsThinking: Boolean,
         cancelled: AtomicBoolean,
         onDelta: (String) -> Unit,
         onToolCalls: (JSONArray) -> Unit
@@ -257,7 +250,7 @@ object OllamaApi {
             .put("model", model)
             .put("messages", messages)
             .put("stream", true)
-            .put("think", false)
+        if (supportsThinking) body.put("think", false)
         if (enableTools) body.put("tools", toolDefinitions())
 
         val conn = open(base, "/api/chat", "POST")
@@ -274,6 +267,7 @@ object OllamaApi {
                     if (cancelled.get()) return
                     if (line.isNotBlank()) {
                         val chunk = JSONObject(line)
+                        if (chunk.has("error")) throw IllegalStateException(chunk.getString("error"))
                         val msg = chunk.optJSONObject("message")
                         val delta = msg?.optString("content").orEmpty()
                         if (delta.isNotEmpty()) onDelta(delta)

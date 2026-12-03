@@ -1,5 +1,6 @@
 // Dimobox Ollama Android — JNI-мост к llama.cpp для локального инференса на телефоне.
 #include <jni.h>
+#include <algorithm>
 #include <atomic>
 #include <ctime>
 #include <string>
@@ -10,6 +11,11 @@
 #include "mtmd-helper.h"
 
 static std::atomic<bool> g_cancel{false};
+
+static void reportContextOverflow(JNIEnv * env, size_t tokens, uint32_t capacity) {
+    const auto message = std::to_string(tokens) + " / " + std::to_string(capacity);
+    env->ThrowNew(env->FindClass("com/dimobox/ollama/PromptTooLongException"), message.c_str());
+}
 
 struct LlmHandle {
     llama_model * model = nullptr;
@@ -91,7 +97,16 @@ Java_com_dimobox_ollama_LlamaBridge_nativeGenerate(JNIEnv * env, jobject, jlong 
     tokens.resize(n);
     if (n == 0) return JNI_FALSE;
 
-    if (llama_decode(h->ctx, llama_batch_get_one(tokens.data(), n)) != 0) return JNI_FALSE;
+    const int n_batch = (int) llama_n_batch(h->ctx);
+    const int n_ctx = (int) llama_n_ctx(h->ctx);
+    if (n >= n_ctx) {
+        reportContextOverflow(env, n, n_ctx);
+        return JNI_FALSE;
+    }
+    for (int start = 0; start < n; start += n_batch) {
+        const int cnt = std::min(n_batch, n - start);
+        if (llama_decode(h->ctx, llama_batch_get_one(tokens.data() + start, cnt)) != 0) return JNI_FALSE;
+    }
 
     auto sparams = llama_sampler_chain_default_params();
     llama_sampler * smpl = llama_sampler_chain_init(sparams);
@@ -101,7 +116,7 @@ Java_com_dimobox_ollama_LlamaBridge_nativeGenerate(JNIEnv * env, jobject, jlong 
     llama_sampler_chain_add(smpl, llama_sampler_init_dist((uint32_t) time(nullptr)));
 
     bool ok = true;
-    for (int i = 0; i < maxTokens; i++) {
+    for (int i = 0; i < maxTokens && llama_memory_seq_pos_max(llama_get_memory(h->ctx), 0) < n_ctx - 1; i++) {
         if (g_cancel) break;
         llama_token id = llama_sampler_sample(smpl, h->ctx, -1);
         if (llama_vocab_is_eog(h->vocab, id)) break;
@@ -164,8 +179,14 @@ Java_com_dimobox_ollama_LlamaBridge_nativeGenerateImage(JNIEnv * env, jobject, j
     g_cancel = false;
 
     const char * prompt = env->GetStringUTFChars(jprompt, nullptr);
-    std::string text = std::string(mtmd_default_marker()) + "\n" + prompt;
+    std::string text(prompt);
     env->ReleaseStringUTFChars(jprompt, prompt);
+    // Маркер изображения ставит Kotlin — внутрь хода пользователя, как ждёт шаблон модели.
+    // Если его нет (старые промпты), ставим сами в начало.
+    const std::string mediaMarker = mtmd_default_marker();
+    if (text.find(mediaMarker) == std::string::npos) {
+        text = mediaMarker + "\n" + text;
+    }
     const char * imagePath = env->GetStringUTFChars(jimage, nullptr);
 
     jclass cbCls = env->GetObjectClass(callback);
@@ -194,6 +215,12 @@ Java_com_dimobox_ollama_LlamaBridge_nativeGenerateImage(JNIEnv * env, jobject, j
     if (mtmd_tokenize(h->mtmd, chunks, &textInput, bitmaps, 1) != 0) ok = false;
 
     llama_pos n_past = 0;
+    const auto capacity = llama_n_ctx(h->ctx);
+    const size_t inputTokens = ok ? mtmd_helper_get_n_tokens(chunks) : 0;
+    if (ok && inputTokens >= capacity) {
+        reportContextOverflow(env, inputTokens, capacity);
+        ok = false;
+    }
     if (ok && mtmd_helper_eval_chunks(h->mtmd, h->ctx, chunks, 0, 0, 512, true, &n_past) != 0) ok = false;
 
     if (ok) {
@@ -204,7 +231,7 @@ Java_com_dimobox_ollama_LlamaBridge_nativeGenerateImage(JNIEnv * env, jobject, j
         llama_sampler_chain_add(smpl, llama_sampler_init_temp(0.7f));
         llama_sampler_chain_add(smpl, llama_sampler_init_dist((uint32_t) time(nullptr)));
 
-        for (int i = 0; i < maxTokens; i++) {
+        for (int i = 0; i < maxTokens && inputTokens + i < capacity; i++) {
             if (g_cancel) break;
             llama_token id = llama_sampler_sample(smpl, h->ctx, -1);
             if (llama_vocab_is_eog(h->vocab, id)) break;

@@ -1,5 +1,8 @@
 package com.dimobox.ollama
 
+/** The tokenized input and its media leave no space for an answer. */
+class PromptTooLongException(message: String) : Exception(message)
+
 /** JNI-мост к llama.cpp: локальный инференс GGUF-модели на процессоре телефона. */
 object LlamaBridge {
 

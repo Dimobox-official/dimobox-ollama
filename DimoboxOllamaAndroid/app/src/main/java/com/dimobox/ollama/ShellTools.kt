@@ -32,12 +32,27 @@ object ShellTools {
     fun termuxEnabled(context: Context): Boolean =
         context.getSharedPreferences("dimobox", Context.MODE_PRIVATE).getBoolean("shell_termux", true)
 
+    /** Process.waitFor(timeout, unit) есть только с API 26; minSdk 24 — опрашиваем exitValue(). */
+    private fun waitForCompat(p: Process, timeout: Long, unit: TimeUnit): Boolean {
+        if (android.os.Build.VERSION.SDK_INT >= 26) return p.waitFor(timeout, unit)
+        val deadline = System.currentTimeMillis() + unit.toMillis(timeout)
+        while (true) {
+            try {
+                p.exitValue()
+                return true
+            } catch (_: IllegalThreadStateException) {
+                if (System.currentTimeMillis() >= deadline) return false
+                Thread.sleep(100)
+            }
+        }
+    }
+
     fun suAvailable(): Boolean {
         val paths = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su", "/magisk/su")
         if (paths.any { File(it).exists() }) return true
         return try {
             val p = ProcessBuilder("sh", "-c", "command -v su").start()
-            p.waitFor(3, TimeUnit.SECONDS)
+            waitForCompat(p, 3, TimeUnit.SECONDS)
             p.inputStream.bufferedReader().readText().isNotBlank()
         } catch (_: Exception) {
             false
@@ -93,11 +108,11 @@ object ShellTools {
                 }
             }
             readerThread.start()
-            val finished = process.waitFor(timeout, TimeUnit.SECONDS)
+            val finished = waitForCompat(process, timeout, TimeUnit.SECONDS)
             if (!finished) {
                 process.destroy()
                 Thread.sleep(300)
-                process.destroyForcibly()
+                if (android.os.Build.VERSION.SDK_INT >= 26) process.destroyForcibly()
             }
             readerThread.join(2000)
             var text = output.toString()

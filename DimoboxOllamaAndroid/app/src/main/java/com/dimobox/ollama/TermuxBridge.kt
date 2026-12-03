@@ -1,6 +1,6 @@
 package com.dimobox.ollama
 
-import android.app.IntentService
+import android.content.BroadcastReceiver
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Мост в Termux: отправка команд в com.termux.app.RunCommandService
  * (action com.termux.RUN_COMMAND) и ожидание результата через
- * PendingIntent -> TermuxResultService. Даёт полноценный Linux-окруж:
+ * PendingIntent -> TermuxResultReceiver. Даёт полноценный Linux-окруж:
  * bash, python, git, nodejs, clang и любые пакеты `pkg install`.
  *
  * Требования на устройстве пользователя:
@@ -64,17 +64,19 @@ object TermuxBridge {
         ContextCompat.checkSelfPermission(context, PERMISSION_RUN_COMMAND) ==
             PackageManager.PERMISSION_GRANTED
 
-    /** Вызывается из TermuxResultService, когда Termux вернул результат. */
+    /** Принимает результат только для команды, которую ещё ждёт вызывающий поток. */
     fun onResult(executionId: Int, bundle: Bundle?) {
-        results[executionId] = bundle ?: Bundle()
-        latches[executionId]?.countDown()
+        val latch = latches[executionId] ?: return
+        if (bundle != null) results[executionId] = bundle
+        latch.countDown()
     }
 
     /**
      * Выполняет скрипт bash внутри Termux и ждёт результат до timeoutSec секунд.
      * Возвращает человекочитаемую строку с префиксом [termux].
      */
-    fun execute(context: Context, command: String, timeoutSec: Long): String {
+    fun execute(context: Context, command: String, timeoutSec: Long, interactive: Boolean = false,
+                onStarted: (() -> Unit)? = null): String {
         if (!isInstalled(context)) {
             return "[termux] Termux не установлен. Установите Termux (GitHub/F-Droid), " +
                 "запустите его один раз и добавьте allow-external-apps=true в " +
@@ -90,21 +92,23 @@ object TermuxBridge {
         val latch = CountDownLatch(1)
         latches[id] = latch
         try {
-            val resultIntent = Intent(context, TermuxResultService::class.java)
+            val resultIntent = Intent(context, TermuxResultReceiver::class.java)
                 .putExtra(EXTRA_EXECUTION_ID, id)
-            val pendingIntent = PendingIntent.getService(
+            val pendingIntent = PendingIntent.getBroadcast(
                 context, id, resultIntent,
-                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_ONE_SHOT
             )
             val runIntent = Intent(ACTION_RUN_COMMAND).apply {
                 setClassName(TERMUX_PACKAGE, SERVICE_RUN_COMMAND)
                 putExtra(EXTRA_PATH, BASH)
                 putExtra(EXTRA_ARGUMENTS, arrayOf("-lc", command))
                 putExtra(EXTRA_WORKDIR, HOME)
-                putExtra(EXTRA_BACKGROUND, true)
+                putExtra(EXTRA_BACKGROUND, !interactive)
+                if (interactive) putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
                 putExtra(EXTRA_PENDING_INTENT, pendingIntent)
             }
-            context.startService(runIntent)
+            ContextCompat.startForegroundService(context, runIntent)
+            onStarted?.invoke()
         } catch (e: Exception) {
             latches.remove(id)
             return "[termux] Не удалось отправить команду в Termux: " +
@@ -120,22 +124,23 @@ object TermuxBridge {
         }
         latches.remove(id)
         val bundle = results.remove(id)
-        if (!finished || bundle == null) {
+        if (!finished) {
             return "[termux] Таймаут ожидания результата ${waitSec}с. " +
                 "Если команда долгая, увеличьте timeout_sec."
         }
 
         // В Termux успех = Errno.ERRNO_SUCCESS = Activity.RESULT_OK = -1,
         // 0 = отменено (RESULT_CANCELED), >0 = реальный код ошибки.
+        if (bundle == null) return "[termux] Нет результата от службы Termux."
         val err = bundle.getInt("err", -1)
         val errmsg = bundle.getString("errmsg", "") ?: ""
-        if (err > 0) {
+        if (err != -1) {
             return "[termux] Ошибка Termux ($err): $errmsg"
         }
         var stdout = bundle.getString("stdout", "") ?: ""
         val stderr = bundle.getString("stderr", "") ?: ""
         val exitCode = bundle.getInt("exitCode", 0)
-        val stdoutOrigLen = bundle.getInt("stdout_original_length", stdout.length)
+        val stdoutOrigLen = bundle.getString("stdout_original_length")?.toIntOrNull() ?: stdout.length
         if (stdout.length > MAX_OUTPUT) {
             stdout = stdout.substring(0, MAX_OUTPUT) + "\n[Вывод обрезан]"
         }
@@ -147,14 +152,11 @@ object TermuxBridge {
 }
 
 /** Принимает PendingIntent-результат от Termux и передаёт в TermuxBridge. */
-@Suppress("DEPRECATION")
-class TermuxResultService : IntentService("TermuxResultService") {
-
-    override fun onHandleIntent(intent: Intent?) {
-        if (intent == null) return
+class TermuxResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra(TermuxBridge.EXTRA_EXECUTION_ID, -1)
         val bundle = intent.getBundleExtra(TermuxBridge.EXTRA_RESULT_BUNDLE)
-        bundle?.classLoader = classLoader
+        bundle?.classLoader = context.classLoader
         if (id >= 0) TermuxBridge.onResult(id, bundle)
     }
 }

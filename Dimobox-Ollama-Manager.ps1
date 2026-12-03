@@ -987,7 +987,7 @@ function Refresh-PluginStore {
  $storeList.Items.Clear();$storeDetails.Clear();$storeInstallButton.Enabled=$false
  $pluginStorePage.UseWaitCursor=$true;[System.Windows.Forms.Application]::DoEvents()
  try{
-  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.33'; Accept='application/json' } -TimeoutSec 30
+  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.34'; Accept='application/json' } -TimeoutSec 30
   if([int]$catalog.schema_version -ne 1 -or -not ($catalog.PSObject.Properties.Name -contains 'entries')){throw 'Неподдерживаемый формат каталога.'}
   $script:PluginCatalog=@($catalog.entries|Where-Object {$_.owner_approved -eq $true -and $_.approved_by -eq 'Dimobox' -and $_.ai_reviewed -eq $true -and $_.reviewed_commit -eq $_.commit -and $_.commit -match '^[a-f0-9]{40}$' -and $_.archive_sha256 -match '^[a-fA-F0-9]{64}$' -and $_.owner -match '^[A-Za-z0-9_.-]+$' -and $_.repo -match '^[A-Za-z0-9_.-]+$' -and $_.source -eq ("https://github.com/"+$_.owner+"/"+$_.repo) -and $_.license -and $_.name -and $_.version -and $_.review_report -and $_.reviewed_at -and $_.ai_model})
   foreach($entry in $script:PluginCatalog){[void]$storeList.Items.Add([pscustomobject]@{Entry=$entry;Display="$($entry.name)  v$($entry.version)  |  $($entry.license)  |  одобрено Dimobox"})}
@@ -999,11 +999,11 @@ function Refresh-PluginStore {
 
 function Install-StorePlugin($Entry){
  if(-not $Entry -or $Entry.owner_approved -ne $true -or $Entry.ai_reviewed -ne $true -or $Entry.reviewed_commit -ne $Entry.commit){throw 'Плагин не прошёл обязательную проверку и одобрение владельца.'}
- $url="https://github.com/$($Entry.owner)/$($Entry.repo)/archive/$($Entry.commit).zip"
+ $url="https://codeload.github.com/$($Entry.owner)/$($Entry.repo)/zip/$($Entry.commit)"
  $root=Join-Path $env:LOCALAPPDATA ('Dimobox Ollama\plugin-store\'+[guid]::NewGuid().ToString('N'));$zip="$root.zip"
  try{
   New-Item -ItemType Directory -Path $root -Force|Out-Null;$pluginStatus.Text='Скачиваю закреплённую версию и сверяю SHA-256…';[System.Windows.Forms.Application]::DoEvents()
-  Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 120
+  Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip -TimeoutSec 120
   if((Get-Item -LiteralPath $zip).Length -gt 50MB){throw 'Архив плагина больше 50 МБ. Установка отменена.'}
   $actual=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
   if($actual -ne [string]$Entry.archive_sha256){throw 'SHA-256 архива не совпал с одобренной записью каталога. Установка остановлена.'}
@@ -1260,12 +1260,13 @@ $pluginCloneButton.Add_Click({
  catch{[System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'Ошибка установки мода',[System.Windows.Forms.MessageBoxButtons]::OK,[System.Windows.Forms.MessageBoxIcon]::Error)|Out-Null}
  finally{Remove-Item -LiteralPath $downloadRoot -Recurse -Force -ErrorAction SilentlyContinue}
 })
-$pluginToggleButton.Add_Click({
- $item=$pluginList.SelectedItem;if(-not $item){[System.Windows.Forms.MessageBox]::Show('Выберите плагин.','Плагины')|Out-Null;return}
+function Switch-InstalledPlugin($item) {
+ if(-not $item){[System.Windows.Forms.MessageBox]::Show('Выберите плагин.','Плагины')|Out-Null;return}
  $enable=-not [bool]$item.Manifest.enabled
  if($enable){$savedSettings=$null;try{$savedSettings=Get-Content -LiteralPath $script:SettingsPath -Raw|ConvertFrom-Json}catch{};if(-not [bool]$savedSettings.AutoApprovePluginEnable){$answer=[System.Windows.Forms.MessageBox]::Show("Включить «$($item.Name)»?`n`nPowerShell-модуль получает полный доступ в пределах текущей учётной записи, может менять интерфейс, файлы и поведение чата. Исходник открыт, но это не доказывает безопасность. Новые чаты загрузят мод после перезапуска.",'Включение плагина',[System.Windows.Forms.MessageBoxButtons]::YesNo,[System.Windows.Forms.MessageBoxIcon]::Warning);if($answer -ne [System.Windows.Forms.DialogResult]::Yes){return}}}
  $manifest=$item.Manifest;$manifest.enabled=$enable;[System.IO.File]::WriteAllText((Join-Path $item.Directory 'dimobox-plugin.json'),($manifest|ConvertTo-Json -Depth 10),(New-Object System.Text.UTF8Encoding($false)));Refresh-PluginList;$pluginStatus.Text=if($enable){'Плагин включён. Перезапусти чат, чтобы его загрузить.'}else{'Плагин выключен для новых чатов.'}
-})
+}
+$pluginToggleButton.Add_Click({Switch-InstalledPlugin $pluginList.SelectedItem})
 $pluginRemoveButton.Add_Click({
  $item=$pluginList.SelectedItem;if(-not $item){return}
  $savedSettings=$null;try{$savedSettings=Get-Content -LiteralPath $script:SettingsPath -Raw|ConvertFrom-Json}catch{}
@@ -1287,16 +1288,23 @@ $pluginAnalyzeButton.Add_Click({
 $storeRefreshButton.Add_Click({Refresh-PluginStore})
 $script:PluginStoreLoaded=$false
 $tabs.Add_SelectedIndexChanged({if($tabs.SelectedTab -eq $pluginStorePage -and -not $script:PluginStoreLoaded){$script:PluginStoreLoaded=$true;Refresh-PluginStore}})
-$storeList.Add_SelectedIndexChanged({
+function Update-StoreSelection {
  $item=$storeList.SelectedItem
  if(-not $item){$storeInstallButton.Enabled=$false;return}
  $entry=$item.Entry
  $storeDetails.Text="Описание: $($entry.description)`r`nИсточник: $($entry.source)`r`nЛицензия: $($entry.license) | Версия: $($entry.version)`r`nCommit: $($entry.commit)`r`nИИ-проверка: $($entry.ai_model) — $($entry.reviewed_at)`r`nОтчёт проверки: $($entry.review_report)`r`nОдобрил владелец: $($entry.approved_by)"
  $storeInstallButton.Enabled=$true
-})
+ $installed=$pluginList.Items | Where-Object { $_.Name -eq $entry.name -and $_.Manifest.source -eq $entry.source } | Select-Object -First 1
+ $storeInstallButton.Text=if(-not $installed){'Скачать выбранный мод'}elseif($installed.Manifest.enabled){'Отключить'}else{'Подключить'}
+}
+$storeList.Add_SelectedIndexChanged({Update-StoreSelection})
 $storeInstallButton.Add_Click({
  $item=$storeList.SelectedItem;if(-not $item){return}
- try{Install-StorePlugin $item.Entry}catch{$pluginStatus.Text='Не удалось установить: '+$_.Exception.Message;[System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'Магазин модов',[System.Windows.Forms.MessageBoxButtons]::OK,[System.Windows.Forms.MessageBoxIcon]::Error)|Out-Null}
+ try{
+  $installed=$pluginList.Items | Where-Object { $_.Name -eq $item.Entry.name -and $_.Manifest.source -eq $item.Entry.source } | Select-Object -First 1
+  if($installed){Switch-InstalledPlugin $installed}else{Install-StorePlugin $item.Entry}
+  Update-StoreSelection
+ }catch{$pluginStatus.Text='Не удалось установить: '+$_.Exception.Message;[System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'Магазин модов',[System.Windows.Forms.MessageBoxButtons]::OK,[System.Windows.Forms.MessageBoxIcon]::Error)|Out-Null}
 })
 $storeSubmitButton.Add_Click({Start-Process 'https://github.com/Dimobox-official/dimobox-ollama/issues/new?template=plugin-submission.yml'})
 $savePermissionsButton.Add_Click({

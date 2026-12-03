@@ -39,9 +39,53 @@ object PluginTools {
         val method: String,
         val body: String,
         val prompt: String,
-        val args: List<Arg>
+        val args: List<Arg>,
+        val raw: String = ""
     ) {
         val toolName get() = "plugin_$name"
+    }
+
+    /** Кнопка ui-плагина: подпись и текст, который уходит в чат по нажатию. */
+    data class UiButton(val title: String, val prompt: String)
+
+    /** Кнопки всех включённых ui-плагинов. */
+    fun uiButtons(): List<UiButton> {
+        val out = mutableListOf<UiButton>()
+        enabledPlugins().filter { it.type == "ui" }.forEach { p ->
+            try {
+                JSONObject(p.raw).optJSONArray("buttons")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val b = arr.optJSONObject(i) ?: continue
+                        val t = b.optString("title").trim()
+                        val pr = b.optString("prompt")
+                        if (t.isNotBlank() && pr.isNotBlank()) out.add(UiButton(t, pr))
+                    }
+                }
+            } catch (_: Exception) { }
+        }
+        return out
+    }
+
+    /** Акцентный цвет из тем ui-плагинов (hex, например "#7C4DFF"); null — тема не задана. */
+    fun uiAccent(): String? {
+        enabledPlugins().filter { it.type == "ui" }.forEach { p ->
+            try {
+                val c = JSONObject(p.raw).optJSONObject("theme")?.optString("accent")?.trim()
+                if (!c.isNullOrBlank() && c.matches(Regex("#[0-9a-fA-F]{6,8}"))) return c
+            } catch (_: Exception) { }
+        }
+        return null
+    }
+
+    /** Размер шрифта чата из тем ui-плагинов (sp); null — не задан. */
+    fun uiFontSize(): Float? {
+        enabledPlugins().filter { it.type == "ui" }.forEach { p ->
+            try {
+                val f = JSONObject(p.raw).optJSONObject("theme")?.optDouble("font") ?: 0.0
+                if (f != null && f in 10.0..28.0) return f.toFloat()
+            } catch (_: Exception) { }
+        }
+        return null
     }
 
     private const val MAX_RESPONSE = 16000
@@ -89,7 +133,8 @@ object PluginTools {
                         method = j.optString("method", "GET").uppercase(),
                         body = j.optString("body"),
                         prompt = j.optString("prompt"),
-                        args = args
+                        args = args,
+                        raw = j.toString()
                     )
                 )
             } catch (_: Exception) {

@@ -58,12 +58,18 @@ class PhoneAgentService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() {
+        super.onServiceConnected()
         instance = this
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        instance = null
-        return false
+        if (instance === this) instance = null
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
@@ -85,7 +91,7 @@ class PhoneAgentService : AccessibilityService() {
                 latch.countDown()
             }
         }
-        latch.await(10, TimeUnit.SECONDS)
+        check(latch.await(10, TimeUnit.SECONDS)) { "Служба не ответила за 10 секунд" }
         err.get()?.let { throw RuntimeException(it) }
         @Suppress("UNCHECKED_CAST")
         return ref.get() as T
@@ -104,7 +110,7 @@ class PhoneAgentService : AccessibilityService() {
 
     private fun dumpNode(node: AccessibilityNodeInfo, sb: StringBuilder, depth: Int, count: IntArray) {
         if (count[0] >= 500 || depth > 20) return
-        val text = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
+        val text = if (node.isPassword) "" else (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
         val rect = Rect()
         node.getBoundsInScreen(rect)
         val interesting = text.isNotEmpty() || node.isClickable || node.isEditable || node.isScrollable
@@ -135,7 +141,7 @@ class PhoneAgentService : AccessibilityService() {
         if (x < 0 || y < 0) return "Нужны координаты x и y из слепка экрана (phone_screen)."
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
         val stroke = GestureDescription.StrokeDescription(path, 0, 80)
-        val ok = dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        val ok = finishGesture(stroke)
         return if (ok) "Нажал на ($x, $y). Подожди секунду и сними phone_screen, чтобы увидеть результат."
         else "Жест нажатия не принят системой."
     }
@@ -144,16 +150,36 @@ class PhoneAgentService : AccessibilityService() {
         if (x1 < 0 || y1 < 0 || x2 < 0 || y2 < 0) return "Нужны координаты x1,y1,x2,y2."
         val path = Path().apply { moveTo(x1.toFloat(), y1.toFloat()); lineTo(x2.toFloat(), y2.toFloat()) }
         val stroke = GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(100L, 3000L))
-        val ok = dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        val ok = finishGesture(stroke)
         return if (ok) "Свайп ($x1,$y1) → ($x2,$y2) выполнен. Сними phone_screen для результата."
         else "Жест свайпа не принят системой."
+    }
+
+    private fun finishGesture(stroke: GestureDescription.StrokeDescription): Boolean {
+        check(Looper.myLooper() != Looper.getMainLooper())
+        val done = CountDownLatch(1)
+        var completed = false
+        val callback = object : GestureResultCallback() {
+            override fun onCompleted(gesture: GestureDescription) {
+                completed = true
+                done.countDown()
+            }
+            override fun onCancelled(gesture: GestureDescription) { done.countDown() }
+        }
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return onMain { dispatchGesture(gesture, callback, mainHandler) } &&
+            done.await(5, TimeUnit.SECONDS) && completed
     }
 
     private fun typeText(text: String): String {
         if (text.isEmpty()) return "Пустой текст."
         return onMain {
             val root = rootInActiveWindow ?: return@onMain "Нет активного окна."
-            val target = findEditable(root)
+            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            val target = if (focused?.isEditable == true) focused else {
+                focused?.recycle()
+                findEditable(root)
+            }
             if (target == null) {
                 root.recycle()
                 return@onMain "Не нашёл поле ввода. Сначала тапни по полю (phone_tap), потом вызывай phone_type."
@@ -161,16 +187,16 @@ class PhoneAgentService : AccessibilityService() {
             val args = Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             }
-            val ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            var ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
             if (!ok) {
                 // Запасной путь: буфер обмена + вставка.
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("dimobox", text))
-                target.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                ok = target.performAction(AccessibilityNodeInfo.ACTION_PASTE)
             }
             target.recycle()
             root.recycle()
-            "Ввёл текст (${text.length} символов). Сними phone_screen, чтобы проверить."
+            if (ok) "Ввёл текст (${text.length} символов)." else "Поле отклонило ввод текста."
         }
     }
 

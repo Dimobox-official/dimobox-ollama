@@ -1,58 +1,162 @@
 {
-  "version": 2,
-  "comment": "Каталог магазина моделей Dimobox. gguf — для Android (llama.cpp на телефоне), ollama — для ПК (ollama pull). Свои модели: pull request в этот файл или кнопка импорта в приложении. Файлы .gguf хостятся на Hugging Face.",
+  "version": 3,
+  "comment": "Каталог магазина моделей Dimobox. gguf — для Android (llama.cpp на телефоне), ollama — для ПК (ollama pull). Свои модели: pull request в этот файл или кнопка импорта в приложении. Файлы .gguf хостятся на Hugging Face. Все ссылки проверены: ответ 200 и реальный размер файла.",
   "gguf": [
     {
-      "title": "Qwen2.5 0.5B Instruct — быстрая, для слабых телефонов",
+      "title": "Qwen2.5-VL 3B — зрение + код",
+      "file": "qwen2.5-vl-3b-instruct-q4_k_m.gguf",
+      "url": "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
+      "size_mb": 1840,
+      "mmproj_file": "mmproj-qwen2.5-vl-3b-q8_0.gguf",
+      "mmproj_url": "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
+      "template": "chatml",
+      "desc": "Видит фото, скриншоты и интерфейсы, понимает русский и код. Агент: хороший. Зрение: да. Лучший выбор при 8 ГБ ОЗУ. Всего ~2,6 ГБ с проектором."
+    },
+    {
+      "title": "Qwen2-VL 2B — лёгкое зрение",
+      "file": "qwen2-vl-2b-instruct-q4_k_m.gguf",
+      "url": "https://huggingface.co/ggml-org/Qwen2-VL-2B-Instruct-GGUF/resolve/main/Qwen2-VL-2B-Instruct-Q4_K_M.gguf",
+      "size_mb": 940,
+      "mmproj_file": "mmproj-qwen2-vl-2b-q8_0.gguf",
+      "mmproj_url": "https://huggingface.co/ggml-org/Qwen2-VL-2B-Instruct-GGUF/resolve/main/mmproj-Qwen2-VL-2B-Instruct-Q8_0.gguf",
+      "template": "chatml",
+      "desc": "Читает скриншоты и фото, отвечает проще, чем 3B, но заметно быстрее. Зрение: да. Для 6 ГБ ОЗУ."
+    },
+    {
+      "title": "Gemma 3 4B — зрение + текст",
+      "file": "gemma-3-4b-it-q4_k_m.gguf",
+      "url": "https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf",
+      "size_mb": 2374,
+      "mmproj_file": "mmproj-gemma-3-4b-f16.gguf",
+      "mmproj_url": "https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/mmproj-model-f16.gguf",
+      "template": "gemma",
+      "desc": "Google Gemma 3: аккуратный русский, хорошее зрение, длинный контекст. Зрение: да. Нужно ~6 ГБ свободной ОЗУ."
+    },
+    {
+      "title": "SmolVLM 500M — мини-зрение",
+      "file": "smolvlm-500m-instruct-q8_0.gguf",
+      "url": "https://huggingface.co/ggml-org/SmolVLM-500M-Instruct-GGUF/resolve/main/SmolVLM-500M-Instruct-Q8_0.gguf",
+      "size_mb": 417,
+      "mmproj_file": "mmproj-smolvlm-500m-q8_0.gguf",
+      "mmproj_url": "https://huggingface.co/ggml-org/SmolVLM-500M-Instruct-GGUF/resolve/main/mmproj-SmolVLM-500M-Instruct-Q8_0.gguf",
+      "template": "smolvlm",
+      "desc": "Самая маленькая зрительная: опишет картинку и прочитает крупный текст. Сложные вопросы ей не по силам. Для 3 ГБ ОЗУ."
+    },
+    {
+      "title": "Qwen2.5-VL 7B — максимум зрения",
+      "file": "qwen2.5-vl-7b-instruct-q4_k_m.gguf",
+      "url": "https://huggingface.co/ggml-org/Qwen2.5-VL-7B-Instruct-GGUF/resolve/main/Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf",
+      "size_mb": 4466,
+      "mmproj_file": "mmproj-qwen2.5-vl-7b-f16.gguf",
+      "mmproj_url": "https://huggingface.co/ggml-org/Qwen2.5-VL-7B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf",
+      "template": "chatml",
+      "desc": "Только для флагманов с 12+ ГБ ОЗУ: точнее разбирает скриншоты, таблицы и код, но отвечает медленнее. Зрение: да."
+    },
+    {
+      "title": "Qwen2.5 0.5B Instruct — самая быстрая",
       "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
       "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
-      "size_mb": 400,
-      "desc": "Самая быстрая и лёгкая. Агент с инструментами: базовый (простые команды, иногда путается в вызовах). Текст: да. Код: простой. Зрение: нет. Для слабых телефонов и быстрых ответов."
+      "size_mb": 469,
+      "template": "chatml",
+      "desc": "Мгновенные ответы на слабых телефонах. Агент с инструментами: базовый. Зрение: нет."
     },
     {
-      "title": "Qwen2.5 1.5B Instruct — умнее, хороший баланс",
+      "title": "Qwen2.5 1.5B Instruct — баланс",
       "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
       "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-      "size_mb": 1000,
-      "desc": "Баланс скорости и ума. Агент с инструментами: средний (файлы, браузер, простые цепочки действий). Текст: хорошо. Код: средне. Зрение: нет."
+      "size_mb": 1066,
+      "template": "chatml",
+      "desc": "Быстрая и толковая: файлы, браузер, простые цепочки действий. Зрение: нет."
     },
     {
-      "title": "Qwen2.5 3B Instruct — лучшая для агента с инструментами",
+      "title": "Qwen2.5 3B Instruct — лучший агент",
       "file": "qwen2.5-3b-instruct-q4_k_m.gguf",
       "url": "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
-      "size_mb": 2000,
-      "desc": "Рекомендуемая: самый надёжный вызов инструментов на телефоне — полноценный агент (файлы, shell, браузер, плагины). Текст и код: хорошо. Зрение: нет. Нужно ~3 ГБ свободной ОЗУ."
+      "size_mb": 2007,
+      "template": "chatml",
+      "desc": "Самый надёжный вызов инструментов на телефоне: файлы, shell, браузер, плагины. Зрение: нет. Нужно ~3 ГБ ОЗУ."
+    },
+    {
+      "title": "Qwen2.5 Coder 1.5B — код",
+      "file": "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+      "size_mb": 1066,
+      "template": "chatml",
+      "desc": "Специализация на программировании: правки файлов, объяснение кода. Зрение: нет."
+    },
+    {
+      "title": "Qwen2.5 Coder 3B — код",
+      "file": "qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+      "size_mb": 2007,
+      "template": "chatml",
+      "desc": "Заметно точнее в коде, чем 1.5B, и хорошо дружит с инструментами. Зрение: нет."
+    },
+    {
+      "title": "Qwen3 1.7B — новое поколение",
+      "file": "qwen3-1.7b-q4_k_m.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
+      "size_mb": 1056,
+      "template": "qwen3",
+      "desc": "Qwen3 с отключённым режимом размышлений: быстрые ответы и неплохой агент. Зрение: нет."
+    },
+    {
+      "title": "Qwen3 4B — умнее",
+      "file": "qwen3-4b-q4_k_m.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+      "size_mb": 2382,
+      "template": "qwen3",
+      "desc": "Заметный прирост в рассуждениях и коде, размышления отключены для скорости. Зрение: нет."
+    },
+    {
+      "title": "Llama 3.2 1B Instruct — быстрая",
+      "file": "llama-3.2-1b-instruct-q4_k_m.gguf",
+      "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+      "size_mb": 770,
+      "template": "llama3",
+      "desc": "Лёгкая модель Meta: стабильные короткие ответы, простой агент. Русский слабее, чем у Qwen. Зрение: нет."
+    },
+    {
+      "title": "Llama 3.2 3B Instruct — аккуратная",
+      "file": "llama-3.2-3b-instruct-q4_k_m.gguf",
+      "url": "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+      "size_mb": 1926,
+      "template": "llama3",
+      "desc": "Ровные ответы без фантазий, хорошо держит инструкции. Зрение: нет."
+    },
+    {
+      "title": "Gemma 2 2B Instruct — мягкий стиль",
+      "file": "gemma-2-2b-it-q4_k_m.gguf",
+      "url": "https://huggingface.co/bartowski/gemma-2-2b-it-GGUF/resolve/main/gemma-2-2b-it-Q4_K_M.gguf",
+      "size_mb": 1629,
+      "template": "gemma",
+      "desc": "Аккуратный русский и приятный стиль, но инструменты вызывает неохотно. Зрение: нет."
+    },
+    {
+      "title": "Phi-3.5 mini Instruct — логика",
+      "file": "phi-3.5-mini-instruct-q4_k_m.gguf",
+      "url": "https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF/resolve/main/Phi-3.5-mini-instruct-Q4_K_M.gguf",
+      "size_mb": 2282,
+      "template": "phi3",
+      "desc": "Microsoft Phi-3.5: сильна в логике, математике и коде на английском. Зрение: нет."
     },
     {
       "title": "DeepSeek R1 Distill 1.5B — рассуждающая",
       "file": "deepseek-r1-distill-qwen-1.5b-q4_k_m.gguf",
       "url": "https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf",
-      "size_mb": 1100,
-      "desc": "Думает шагами: математика, логика, разбор задач. Агент с инструментами: слабый (любит рассуждать вместо действий). Текст: хорошо. Зрение: нет."
-    },
-    {
-      "title": "Llama 3.2 3B Instruct — английская, аккуратная",
-      "file": "llama-3.2-3b-instruct-q4_k_m.gguf",
-      "url": "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
-      "size_mb": 2000,
-      "desc": "Аккуратный английский, спокойные ответы. Агент с инструментами: средний. Русский: слабее Qwen. Зрение: нет."
-    },
-    {
-      "title": "Gemma 2 2B Instruct — лёгкая от Google",
-      "file": "gemma-2-2b-it-q4_k_m.gguf",
-      "url": "https://huggingface.co/bartowski/gemma-2-2b-it-GGUF/resolve/main/gemma-2-2b-it-Q4_K_M.gguf",
-      "size_mb": 1600,
-      "desc": "Лёгкая, приятный стиль текстов и пересказов. Агент с инструментами: слабый. Зрение: нет."
+      "size_mb": 1066,
+      "template": "chatml",
+      "desc": "Думает шагами: математика, логика, разбор задач. Агент слабый — рассуждает вместо действий. Зрение: нет."
     }
   ],
   "ollama": [
-    { "name": "qwen2.5:3b", "title": "Qwen2.5 3B — универсальная, надёжно вызывает инструменты агента", "size_mb": 1900, "desc": "Рекомендуемая стартовая: полноценный агент (файлы, shell, браузер, автопилот). Быстрая, нужно ~4 ГБ ОЗУ. Текст и код: хорошо. Зрение: нет." },
-    { "name": "qwen2.5:7b", "title": "Qwen2.5 7B — заметно умнее, нужно 8 ГБ ОЗУ", "size_mb": 4700, "desc": "Умнее во всём: сложные цепочки действий агента, код, анализ документов. Нужно 8 ГБ ОЗУ. Зрение: нет." },
-    { "name": "llama3.1:8b", "title": "Llama 3.1 8B — классика от Meta", "size_mb": 4900, "desc": "Классика: хороший английский, стабильные инструменты. Русский слабее Qwen. Нужно 8 ГБ ОЗУ. Зрение: нет." },
-    { "name": "deepseek-r1:8b", "title": "DeepSeek R1 8B — рассуждающая", "size_mb": 5200, "desc": "Рассуждающая: математика, логика, пошаговые разборы. Агент: медленнее, любит думать вслух. Зрение: нет." },
-    { "name": "qwen2.5vl:3b", "title": "Qwen2.5-VL 3B — со зрением (видит скриншоты и фото)", "size_mb": 3200, "desc": "СО ЗРЕНИЕМ: анализ скриншотов, фото, кадров видео; нужна автопилоту, чтобы видеть экран. Инструменты: средне. Рекомендуется как вторая модель." },
-    { "name": "llava:7b", "title": "LLaVA 7B — альтернативная модель со зрением", "size_mb": 4700, "desc": "Альтернативное зрение: описывает изображения и скриншоты. Инструменты: слабо. Для анализа картинок." },
-    { "name": "qwen2.5-coder:7b", "title": "Qwen2.5-Coder 7B — специалист по коду", "size_mb": 4700, "desc": "Программирование: генерация и правка кода, сборка проектов, отладка. Лучший выбор для разработки. Зрение: нет." },
-    { "name": "phi4:14b", "title": "Phi-4 14B — сильная от Microsoft, нужно 16 ГБ ОЗУ", "size_mb": 9000, "desc": "Максимум ума локально: сложные задачи, математика, код. Нужно 16 ГБ ОЗУ. Зрение: нет." }
+    { "name": "qwen2.5vl:3b", "title": "Qwen2.5-VL 3B — зрение (ПК)", "desc": "Лучший баланс зрения и скорости на ПК." },
+    { "name": "llava:7b", "title": "LLaVA 7B — зрение (ПК)", "desc": "Старая, но стабильная зрительная модель." },
+    { "name": "qwen2.5:3b", "title": "Qwen2.5 3B — текст (ПК)", "desc": "Быстрая универсальная модель." },
+    { "name": "qwen2.5:7b", "title": "Qwen2.5 7B — текст (ПК)", "desc": "Умнее, нужно больше ОЗУ." },
+    { "name": "qwen2.5-coder:7b", "title": "Qwen2.5 Coder 7B — код (ПК)", "desc": "Для программирования." },
+    { "name": "llama3.1:8b", "title": "Llama 3.1 8B — текст (ПК)", "desc": "Хорошо держит инструкции." },
+    { "name": "deepseek-r1:8b", "title": "DeepSeek R1 8B — рассуждения (ПК)", "desc": "Математика и логика шагами." },
+    { "name": "phi4:14b", "title": "Phi-4 14B — логика (ПК)", "desc": "Нужно 16 ГБ ОЗУ и выше." }
   ]
 }

@@ -15,3 +15,11 @@ dimobox-ollama-*-artifact/
 DimoboxOllamaAndroid/local.properties
 *.aab
 store-mods/
+release/
+DimoboxOllamaAndroid/app/build/
+DimoboxOllamaAndroid/.cxx/
+DimoboxOllamaAndroid/app/.cxx/
+# Секреты подписи Android — никогда не публиковать
+*.keystore
+*.jks
+keystore-password.txt
