@@ -123,7 +123,11 @@
     <string name="battery_ok">Restrictions already disabled</string>
     <string name="about_author">Author: Dimobox
 Version %1$s · Source code: github.com/Dimobox-official/dimobox-ollama</string>
-    <string name="vision_missing">Photo ignored: the model has no vision. Download Qwen2.5-VL from the model list.</string>
+    <string name="vision_missing">Choose a vision model and download its projector. The photo is still attached.</string>
+    <string name="vision_one_image">The local model accepts one photo per message. Remove the extra images.</string>
+    <string name="vision_projector_failed">Could not load the vision projector. Check the model files.</string>
+    <string name="vision_server_missing">The selected Ollama model does not support photos. Choose a vision model.</string>
+    <string name="vision_read_failed">Could not read the attached photo.</string>
     <string name="vision_default_question">Describe in detail what is in this image.</string>
 
     <string name="local_busy">Wait for the current action to finish, then start the download.</string>
@@ -147,4 +151,27 @@ Version %1$s · Source code: github.com/Dimobox-official/dimobox-ollama</string>
     <string name="app_info">App info</string>
     <string name="terminal_running">Running in Termux. Output appears when the command finishes.</string>
     <string name="terminal_interactive">Open the Termux window to see progress and answer package manager prompts. The result will appear here.</string>
+    <string name="games_button">Games: Neon Track</string>
+    <string name="quick_actions">Actions</string>
+    <string name="quick_action_permissions">Action permissions</string>
+    <string name="quick_actions_denied">Quick actions are blocked.</string>
+    <string-array name="quick_action_modes">
+        <item>Ask every time</item>
+        <item>Always allow</item>
+        <item>Block all quick actions</item>
+    </string-array>
+    <string name="copy_termux_connect">Copy Termux connection command</string>
+    <string name="work_summary">Work summary</string>
+    <string name="file_changes">File changes</string>
+    <string name="app_language">Language</string>
+    <string name="device_language">Device language</string>
+    <string name="internet_on">Internet is on</string>
+    <string name="internet_off">Internet is off</string>
+    <string name="fractions_title">Fractions</string>
+    <string name="agent_permissions">Agent permissions</string>
+    <string name="allow_all_agent">Allow all</string>
+    <string name="allow_internet">Internet</string>
+    <string name="allow_files">Read and write files</string>
+    <string name="allow_terminal">Terminal and commands</string>
+    <string name="allow_media">Drawings and media</string>
 </resources>

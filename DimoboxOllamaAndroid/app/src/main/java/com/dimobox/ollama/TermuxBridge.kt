@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object TermuxBridge {
 
+    val CONNECT_COMMAND = """mkdir -p ~/.termux && touch ~/.termux/termux.properties && sed -i '/^[[:space:]]*allow-external-apps[[:space:]]*=/d' ~/.termux/termux.properties && echo 'allow-external-apps=true' >> ~/.termux/termux.properties && termux-reload-settings"""
     const val TERMUX_PACKAGE = "com.termux"
     const val PERMISSION_RUN_COMMAND = "com.termux.permission.RUN_COMMAND"
 

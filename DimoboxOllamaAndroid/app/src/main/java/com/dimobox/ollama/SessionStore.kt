@@ -11,17 +11,23 @@ class ChatSession(
     var id: String = UUID.randomUUID().toString().replace("-", ""),
     var title: String = "Новый чат",
     var model: String = "",
-    val messages: JSONArray = JSONArray()
+    val messages: JSONArray = JSONArray(),
+    var allowInternet: Boolean = false,
+    var agentTools: Set<String> = setOf("files", "media", "plugins")
 ) {
     fun toJson(): JSONObject = JSONObject()
-        .put("id", id).put("title", title).put("model", model).put("messages", messages)
+        .put("id", id).put("title", title).put("model", model).put("messages", messages).put("allowInternet", allowInternet).put("agentTools", JSONArray(agentTools.toList()))
 
     companion object {
         fun fromJson(o: JSONObject) = ChatSession(
             id = o.optString("id"),
             title = o.optString("title", "Чат"),
             model = o.optString("model"),
-            messages = o.optJSONArray("messages") ?: JSONArray()
+            messages = o.optJSONArray("messages") ?: JSONArray(),
+            allowInternet = o.optBoolean("allowInternet", false),
+            agentTools = o.optJSONArray("agentTools")?.let { values ->
+                (0 until values.length()).map { values.getString(it) }.toSet()
+            } ?: setOf("files", "media", "plugins")
         )
     }
 }

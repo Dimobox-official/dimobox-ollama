@@ -92,11 +92,21 @@ object PluginTools {
     private var plugins = mutableListOf<Plugin>()
     private val enabled = mutableSetOf<String>()
     private var prefs: android.content.SharedPreferences? = null
+    private lateinit var appContext: Context
+    private val bundledPlugins = listOf(ThemeStudio.plugin, AndroidGameDev.plugin, QuickActions.plugin)
 
     fun init(context: Context) {
+        appContext = context.applicationContext
         prefs = context.getSharedPreferences("dimobox_plugins", Context.MODE_PRIVATE)
         enabled.clear()
         enabled.addAll(prefs?.getStringSet("enabled", emptySet()) ?: emptySet())
+        for (plugin in bundledPlugins) {
+            val flag = plugin.name + "_initialized"
+            if (prefs?.getBoolean(flag, false) != true) {
+                enabled.add(plugin.name)
+                prefs?.edit()?.putStringSet("enabled", enabled.toSet())?.putBoolean(flag, true)?.apply()
+            }
+        }
         val dir = pluginsDir(context)
         if (dir.listFiles { f -> f.extension == "json" }.isNullOrEmpty()) {
             writeExamples(dir)
@@ -141,7 +151,8 @@ object PluginTools {
                 // битый файл плагина пропускаем
             }
         }
-        plugins = list
+        plugins = (list.filter { installed -> bundledPlugins.none { it.name == installed.name } } +
+            bundledPlugins).toMutableList()
     }
 
     fun all(): List<Plugin> = plugins
@@ -160,13 +171,28 @@ object PluginTools {
         if (name.isBlank()) return "нет поля \"name\""
         if (!name.matches(Regex("[a-z0-9_]+"))) return "поле \"name\" должно быть из a-z, 0-9 и _"
         val type = j.optString("type", "http")
-        if (type != "http" && type != "prompt") return "поле \"type\" должно быть http или prompt"
+        if (type !in listOf("http", "prompt", "ui", "language")) return "Unknown plugin type."
+        if (type == "language" && j.optJSONObject("strings") == null) return "Language plugin requires a strings object."
         if (type == "http" && j.optString("url").isBlank()) return "для http-плагина нужно поле \"url\""
         if (type == "prompt" && j.optString("prompt").isBlank()) return "для prompt-плагина нужно поле \"prompt\""
         return null
     }
 
+    fun translate(key: String, fallback: String): String =
+        enabledPlugins().asSequence().filter { it.type == "language" }.mapNotNull { plugin ->
+            runCatching { JSONObject(plugin.raw).optJSONObject("strings")?.optString(key) }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+        }.lastOrNull() ?: fallback
+
     fun isEnabled(name: String): Boolean = enabled.contains(name)
+
+    fun isNetworkTool(name: String): Boolean = enabledPlugins().any {
+        it.toolName == name && it.type == "http" &&
+            !(it.name == "time" && it.url == "https://worldtimeapi.org/api/timezone/{zone}")
+    }
+
+    fun generatedTheme(): ThemeStudio.Palette? =
+        if (isEnabled(ThemeStudio.NAME)) ThemeStudio.load(prefs) else null
 
     fun setEnabled(name: String, value: Boolean) {
         if (value) enabled.add(name) else enabled.remove(name)
@@ -185,7 +211,7 @@ object PluginTools {
     /** Строки для текстового промпта локальной модели. */
     fun describeForLocalPrompt(): String {
         val sb = StringBuilder()
-        enabledPlugins().filter { it.type == "http" }.forEach { p ->
+        enabledPlugins().filter { it.type == "http" || it in bundledPlugins }.forEach { p ->
             val sig = p.args.joinToString(", ") { "${it.name}: string" }
             sb.append("- ").append(p.toolName).append('(').append(sig).append(") — ")
                 .append(p.description.ifBlank { p.title }).append(";\n")
@@ -196,16 +222,12 @@ object PluginTools {
     /** Схемы инструментов для /api/chat (Ollama). */
     fun toolDefinitions(): JSONArray {
         val arr = JSONArray()
-        enabledPlugins().filter { it.type == "http" && it.url.isNotBlank() }.forEach { p ->
+        enabledPlugins().filter { (it.type == "http" && it.url.isNotBlank()) || it in bundledPlugins }.forEach { p ->
             val props = JSONObject()
             val required = JSONArray()
             p.args.forEach { a ->
                 props.put(a.name, JSONObject().put("type", "string").put("description", a.description))
                 required.put(a.name)
-            }
-            if (p.args.isEmpty()) {
-                props.put("dummy", JSONObject().put("type", "string"))
-                required.put("dummy")
             }
             arr.put(
                 JSONObject().put("type", "function").put("function", JSONObject()
@@ -221,6 +243,16 @@ object PluginTools {
     fun execute(name: String, args: JSONObject): String {
         val plugin = enabledPlugins().firstOrNull { it.toolName == name }
             ?: return "Плагин не найден или выключен: $name"
+        if (plugin === ThemeStudio.plugin) return ThemeStudio.apply(checkNotNull(prefs), args)
+        if (plugin === AndroidGameDev.plugin) return AndroidGameDev.create(appContext)
+        if (plugin === QuickActions.plugin) return QuickActions.propose(appContext, args)
+        if (plugin.name == "time" && plugin.url == "https://worldtimeapi.org/api/timezone/{zone}") {
+            val zone = args.optString("zone")
+            require(zone in java.util.TimeZone.getAvailableIDs()) { "Укажите часовой пояс, например Europe/Moscow." }
+            val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.ROOT)
+            format.timeZone = java.util.TimeZone.getTimeZone(zone)
+            return JSONObject().put("timezone", zone).put("datetime", format.format(java.util.Date())).toString()
+        }
         if (plugin.url.isBlank()) return "В плагине ${plugin.title} не задан url."
 
         fun encode(v: String): String = try { URLEncoder.encode(v, "UTF-8") } catch (_: Exception) { v }

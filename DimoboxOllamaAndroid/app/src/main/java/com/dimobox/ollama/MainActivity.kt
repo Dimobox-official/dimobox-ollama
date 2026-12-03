@@ -84,11 +84,13 @@ class MainActivity : AppCompatActivity() {
         set(value) = prefs.edit().putInt("max_tokens", value).apply()
 
     private val prefs by lazy { getSharedPreferences("dimobox", Context.MODE_PRIVATE) }
+    private val quickActionUi = QuickActionUi(this)
     private var serverUrl: String
         get() = prefs.getString("server", DEFAULT_SERVER) ?: DEFAULT_SERVER
         set(value) = prefs.edit().putString("server", value).apply()
 
     companion object {
+        private val GemmaTurnEnd = Regex("<end_of_turn>|<start_of_turn>")
         private const val DEFAULT_SERVER = "http://192.168.1.10:11434"
         private const val MIC_REQUEST = 42
     }
@@ -202,6 +204,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        quickActionUi.restore(savedInstanceState)
+        findViewById<View>(R.id.quickActionsButton).setOnClickListener { quickActionUi.show() }
 
         // Termux-режим включён по умолчанию: при установленном Termux просим разрешение один раз.
         if (TermuxBridge.isInstalled(this) && !TermuxBridge.permissionGranted(this) && !prefs.getBoolean("termux_perm_asked", false)) {
@@ -235,7 +239,15 @@ class MainActivity : AppCompatActivity() {
         store.load()
         session = store.sessions.firstOrNull() ?: ChatSession().also { store.add(it) }
         renderSession()
+        applyPluginTheme()
 
+        findViewById<View>(R.id.internetButton).setOnClickListener {
+            if (!busy) {
+                session.allowInternet = !session.allowInternet
+                store.save()
+                refreshInternetButton()
+            }
+        }
         sendButton.setOnClickListener { if (busy) stopGeneration() else sendMessage() }
         settingsButton.setOnClickListener { showSettings() }
         sessionsButton.setOnClickListener { showSessions() }
@@ -250,6 +262,11 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         store.save()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        quickActionUi.save(outState)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
@@ -298,7 +315,14 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun refreshInternetButton() {
+        val button = findViewById<ImageButton>(R.id.internetButton)
+        button.contentDescription = getString(if (session.allowInternet) R.string.internet_on else R.string.internet_off)
+        button.alpha = if (session.allowInternet) 1f else 0.55f
+    }
+
     private fun renderSession() {
+        refreshInternetButton()
         chatContainer.removeAllViews()
         for (i in 0 until session.messages.length()) {
             val m = session.messages.getJSONObject(i)
@@ -315,6 +339,65 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------- Сервер и модели ----------
+
+    private fun showAgentPermissions() {
+        val capabilities = linkedMapOf(
+            "internet" to R.string.allow_internet, "files" to R.string.allow_files,
+            "terminal" to R.string.allow_terminal, "phone" to R.string.autopilot_button,
+            "adb" to R.string.adb_button, "media" to R.string.allow_media,
+            "plugins" to R.string.plugins_title
+        )
+        val target = session
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 12, 48, 0) }
+        fun toggle(textId: Int, checked: Boolean) = android.widget.Switch(this).apply {
+            setText(textId)
+            isChecked = checked
+            layout.addView(this)
+        }
+        val all = toggle(R.string.allow_all_agent, capabilities.keys.all {
+            if (it == "internet") target.allowInternet else it in target.agentTools
+        })
+        val controls = capabilities.mapValues { (key, label) ->
+            toggle(label, if (key == "internet") target.allowInternet else key in target.agentTools)
+        }
+        var refreshing = false
+        controls.values.forEach { control ->
+            control.setOnCheckedChangeListener { _, _ ->
+                if (!refreshing) {
+                    refreshing = true
+                    all.isChecked = controls.values.all { it.isChecked }
+                    refreshing = false
+                }
+            }
+        }
+        all.setOnCheckedChangeListener { _, checked ->
+            if (!refreshing) {
+                refreshing = true
+                controls.values.forEach { it.isChecked = checked }
+                refreshing = false
+            }
+        }
+        AlertDialog.Builder(this).setTitle(R.string.agent_permissions)
+            .setView(ScrollView(this).apply { addView(layout) })
+            .setPositiveButton(R.string.save) { _, _ ->
+                target.allowInternet = controls.getValue("internet").isChecked
+                target.agentTools = controls.filter { (key, value) -> key != "internet" && value.isChecked }.keys.toSet()
+                store.save()
+                refreshInternetButton()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showLanguage() {
+        val tags = listOf("", "ru", "en")
+        val active = androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().toLanguageTags()
+        AlertDialog.Builder(this).setTitle(R.string.app_language)
+            .setSingleChoiceItems(arrayOf(getString(R.string.device_language), "Русский", "English"), tags.indexOf(active).coerceAtLeast(0)) { dialog, index ->
+                dialog.dismiss()
+                androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
+                    androidx.core.os.LocaleListCompat.forLanguageTags(tags[index])
+                )
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
 
     private fun showSettings() {
         val layout = LinearLayout(this).apply {
@@ -392,8 +475,24 @@ class MainActivity : AppCompatActivity() {
         layout.addView(autopilotButton)
         layout.addView(pluginsButton)
         layout.addView(Button(this).apply {
+            setText(R.string.agent_permissions)
+            setOnClickListener { if (!busy) showAgentPermissions() }
+        })
+        layout.addView(Button(this).apply {
+            text = PluginTools.translate("app_language", getString(R.string.app_language))
+            setOnClickListener { if (!busy) showLanguage() }
+        })
+        layout.addView(Button(this).apply {
+            setText(R.string.quick_action_permissions)
+            setOnClickListener { quickActionUi.permissions() }
+        })
+        layout.addView(Button(this).apply {
             setText(R.string.plugin_store)
             setOnClickListener { showPluginStore() }
+        })
+        layout.addView(Button(this).apply {
+            setText(R.string.games_button)
+            setOnClickListener { startActivity(Intent(this@MainActivity, GameActivity::class.java)) }
         })
         layout.addView(terminalButton)
         layout.addView(adbButton)
@@ -511,6 +610,12 @@ class MainActivity : AppCompatActivity() {
         layout.addView(rootCheck)
         layout.addView(termuxCheck)
         layout.addView(termuxInfo)
+        layout.addView(Button(this).apply {
+            setText(R.string.copy_termux_connect)
+            setOnClickListener {
+                copyText(TermuxBridge.CONNECT_COMMAND)
+            }
+        })
         AlertDialog.Builder(this)
             .setTitle(R.string.advanced_button)
             .setView(ScrollView(this).apply { addView(layout) })
@@ -666,7 +771,10 @@ class MainActivity : AppCompatActivity() {
             android.widget.CheckBox(this).apply {
                 text = plugin.title + "  ·  " + plugin.type
                 isChecked = PluginTools.isEnabled(plugin.name)
-                setOnCheckedChangeListener { _, checked -> PluginTools.setEnabled(plugin.name, checked) }
+                setOnCheckedChangeListener { _, checked ->
+                    PluginTools.setEnabled(plugin.name, checked)
+                    applyPluginTheme()
+                }
             }
         }
         checks.forEach { layout.addView(it) }
@@ -1183,7 +1291,6 @@ class MainActivity : AppCompatActivity() {
 
     /** Мысли модели (блоки <think>...</think>) выводятся мелким серым текстом, как в других чатах. */
     private fun renderAnswer(text: String): CharSequence {
-        if (!text.contains("<think>")) return text
         val sb = android.text.SpannableStringBuilder()
         val re = Regex("<think>([\\s\\S]*?)(?:</think>|$)")
         var last = 0
@@ -1200,7 +1307,58 @@ class MainActivity : AppCompatActivity() {
             last = m.range.last + 1
         }
         sb.append(text.substring(last))
+        for (match in Regex("""https://[^\s<>"\]]+""", RegexOption.IGNORE_CASE).findAll(sb.toString())) {
+            val url = match.value.trimEnd('.', ',', ';', '!', ')', '`')
+            val start = match.range.first
+            sb.setSpan(object : android.text.style.ClickableSpan() {
+                override fun onClick(widget: View) = quickActionUi.openLink(url)
+                override fun updateDrawState(ds: android.text.TextPaint) {
+                    ds.color = android.graphics.Color.rgb(54, 138, 243)
+                    ds.isUnderlineText = true
+                }
+            }, start, start + url.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         return sb
+    }
+
+    private fun activitySummary(tools: List<String>, changes: List<String>): String = buildString {
+        if (tools.isNotEmpty()) append("\n\n").append(getString(R.string.work_summary))
+            .append(": ").append(tools.distinct().joinToString(" → "))
+        if (changes.isNotEmpty()) append("\n\n").append(getString(R.string.file_changes))
+            .append(":\n").append(changes.joinToString("\n"))
+    }
+
+    private fun applyPluginTheme() {
+        val palette = PluginTools.generatedTheme()
+        fun color(id: Int) = ContextCompat.getColor(this, id)
+        val background = palette?.background ?: color(R.color.dimobox_base)
+        val surface = palette?.surface ?: color(R.color.dimobox_surface)
+        val accent = palette?.accent ?: color(R.color.dimobox_user_bubble)
+        findViewById<View>(R.id.chatRoot).setBackgroundColor(background)
+        for (id in listOf(R.id.chatToolbar, R.id.chatComposer, R.id.attachmentsRow)) {
+            findViewById<View>(id).setBackgroundColor(surface)
+        }
+        val accentText = if (palette != null) ThemeStudio.readableOn(accent) else android.graphics.Color.WHITE
+        val surfaceText = if (palette != null) ThemeStudio.readableOn(surface) else color(R.color.dimobox_text)
+        sendButton.backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
+        sendButton.setTextColor(accentText)
+        inputText.backgroundTintList = palette?.let { android.content.res.ColorStateList.valueOf(surface) }
+        inputText.setTextColor(surfaceText)
+        inputText.setHintTextColor(if (palette != null) surfaceText else color(R.color.dimobox_muted))
+        statusText.setTextColor(if (palette != null) ThemeStudio.readableOn(background) else color(R.color.dimobox_muted))
+        for (i in 0 until chatContainer.childCount) {
+            styleChatBubble(chatContainer.getChildAt(i) as LinearLayout, palette)
+        }
+    }
+
+    private fun styleChatBubble(row: LinearLayout, palette: ThemeStudio.Palette?) {
+        val isUser = row.gravity == Gravity.END
+        val bubble = row.findViewById<View>(R.id.bubble)
+        val text = row.findViewById<TextView>(R.id.messageText)
+        val fill = palette?.let { if (isUser) it.accent else it.surface }
+        bubble.backgroundTintList = fill?.let { android.content.res.ColorStateList.valueOf(it) }
+        text.setTextColor(fill?.let(ThemeStudio::readableOn)
+            ?: ContextCompat.getColor(this, R.color.dimobox_text))
     }
 
     private fun addBubble(text: String, isUser: Boolean, imagePath: String? = null): TextView {
@@ -1210,8 +1368,10 @@ class MainActivity : AppCompatActivity() {
         val imageView = row.findViewById<ImageView>(R.id.messageImage)
         view.tag = text // исходный текст для меню и медиа
         view.text = if (isUser) text else renderAnswer(MediaTools.mathToUnicode(text))
+        if (!isUser) view.movementMethod = android.text.method.LinkMovementMethod.getInstance()
         bubble.setBackgroundResource(if (isUser) R.drawable.bg_bubble_user else R.drawable.bg_bubble_assistant)
         row.gravity = if (isUser) Gravity.END else Gravity.START
+        styleChatBubble(row, PluginTools.generatedTheme())
         if (imagePath != null && java.io.File(imagePath).exists()) {
             val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
             imageView.setImageBitmap(BitmapFactory.decodeFile(imagePath, opts))
@@ -1421,9 +1581,15 @@ class MainActivity : AppCompatActivity() {
         // Файлы — текстом; фото уходят в зрительную модель, если она с mmproj.
         val modelInfo = LocalModels.infoByPath(this, modelPath)
         val mmprojPath = modelInfo?.let { LocalModels.mmprojPathOf(this, it) }
-        val imagePath = if (mmprojPath != null) pendingAttachments.firstOrNull { Attachments.isImagePath(it) } else null
-        if (mmprojPath == null && pendingAttachments.any { Attachments.isImagePath(it) }) {
+        val images = pendingAttachments.filter { Attachments.isImagePath(it) }
+        val imagePath = images.firstOrNull()
+        if (imagePath != null && mmprojPath == null) {
             statusText.text = getString(R.string.vision_missing)
+            return
+        }
+        if (images.size > 1) {
+            statusText.text = getString(R.string.vision_one_image)
+            return
         }
         pendingAttachments.filter { !Attachments.isImagePath(it) }.forEach { path ->
             text += try { Attachments.textExcerpt(path) } catch (e: Exception) { "\n[Не удалось прочитать $path]" }
@@ -1451,22 +1617,41 @@ class MainActivity : AppCompatActivity() {
         assistantView = addBubble(getString(R.string.thinking), isUser = false)
         statusText.text = getString(R.string.local_loading)
 
+        val webAllowed = session.allowInternet
+        val toolPermissions = session.agentTools
         Thread {
             var error: String? = null
+            WebTools.beginInternetAccess(webAllowed)
+            WebTools.beginToolPermissions(toolPermissions)
+            val toolTrace = mutableListOf<String>()
+            FileTools.beginChanges()
             try {
+                val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
                 if (llmHandle == 0L) {
-                    val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
                     llmHandle = LlamaBridge.nativeInit(modelPath, threads, ctxSize)
                     if (llmHandle == 0L) throw RuntimeException("Не удалось загрузить модель в память")
-                    if (mmprojPath != null) {
-                        visionReady = LlamaBridge.nativeInitVision(llmHandle, mmprojPath, threads)
-                    }
+                }
+                if (imagePath != null && mmprojPath != null && !visionReady) {
+                    visionReady = LlamaBridge.nativeInitVision(llmHandle, mmprojPath, threads)
+                    check(visionReady) { getString(R.string.vision_projector_failed) }
+                }
+                val template = modelInfo?.template ?: LocalModels.TEMPLATE_CHATML
+                val themeRequest = imagePath == null && "plugins" in toolPermissions && PluginTools.isEnabled(ThemeStudio.NAME) &&
+                    ThemeStudio.requested(text)
+                val quickRequest = imagePath == null && !themeRequest && "plugins" in toolPermissions && PluginTools.isEnabled(QuickActions.NAME) &&
+                    QuickActions.requested(text)
+                val studyRequest = !themeRequest && !quickRequest && StudyTools.request.containsMatchIn(text)
+                val structuredPrompt = when {
+                    themeRequest -> ThemeStudio.PALETTE_PROMPT
+                    quickRequest -> QuickActions.PROPOSAL_PROMPT
+                    studyRequest -> StudyTools.instructions
+                    else -> null
                 }
                 var round = 0
                 var done = false
                 while (!done && round < agentRounds && !cancelled.get()) {
                     round++
-                    val useImage = round == 1 && imagePath != null && visionReady
+                    val useImage = imagePath != null
                     val roundBuffer = StringBuilder()
                     ui.post {
                         statusText.text = getString(R.string.thinking)
@@ -1474,27 +1659,34 @@ class MainActivity : AppCompatActivity() {
                     }
                     val tokenCallback = object : LlamaBridge.TokenCallback {
                         override fun onToken(piece: String): Boolean {
+                            val previousLength = roundBuffer.length
                             roundBuffer.append(piece)
-                            assistantBuffer.append(piece)
-                            val display = MediaTools.mathToUnicode(LocalModels.stripToolMarkup(roundBuffer.toString()))
-                            ui.post {
-                                assistantView?.text = renderAnswer(display)
-                                scrollDown()
+                            val stopAt = if (template == LocalModels.TEMPLATE_GEMMA) {
+                                GemmaTurnEnd.find(roundBuffer, maxOf(0, previousLength - 16))?.range?.first
+                            } else null
+                            if (stopAt != null) roundBuffer.setLength(stopAt)
+                            if (structuredPrompt == null) {
+                                val display = MediaTools.mathToUnicode(LocalModels.stripToolMarkup(roundBuffer.toString()))
+                                ui.post {
+                                    assistantView?.text = renderAnswer(display)
+                                    scrollDown()
+                                }
                             }
-                            return !cancelled.get()
+                            return stopAt == null && !cancelled.get()
                         }
                     }
                     val messages = session.messages
-                    var historySize = minOf(24, messages.length())
-                    var includeTools = true
+                    var historySize = if (structuredPrompt != null) 1 else minOf(24, messages.length())
+                    var includeTools = !useImage && structuredPrompt == null
                     while (!cancelled.get()) {
                         val prompt = LocalModels.buildPrompt(messages, historySize, includeTools,
-                            modelInfo?.template ?: LocalModels.TEMPLATE_CHATML, useImage)
+                            template, useImage, structuredPrompt)
                         try {
                             val ok = if (useImage && imagePath != null) {
                                 LlamaBridge.nativeGenerateImage(llmHandle, prompt, imagePath, maxTokens, tokenCallback)
                             } else {
-                                LlamaBridge.nativeGenerate(llmHandle, prompt, maxTokens, tokenCallback)
+                                val limit = if (studyRequest) minOf(maxTokens, 1200) else if (structuredPrompt != null) minOf(maxTokens, 384) else maxTokens
+                                LlamaBridge.nativeGenerate(llmHandle, prompt, limit, tokenCallback)
                             }
                             if (!ok) throw IllegalStateException(getString(R.string.local_decode_failed))
                             if (roundBuffer.isBlank() && !cancelled.get()) {
@@ -1517,15 +1709,24 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (cancelled.get()) break
 
-                    val answer = roundBuffer.toString()
+                    val reply = roundBuffer.toString()
+                    var answer = when {
+                        themeRequest -> PluginTools.execute(ThemeStudio.plugin.toolName, ThemeStudio.parseReply(reply))
+                        quickRequest -> PluginTools.execute(QuickActions.plugin.toolName, QuickActions.parseReply(reply, text))
+                        studyRequest -> StudyTools.render(this, reply, imagePath)
+                        else -> reply
+                    }
+                    val call = if (includeTools) LocalModels.parseToolCall(answer) else null
+                    if (call == null) answer += activitySummary(toolTrace, FileTools.endChanges())
+                    assistantBuffer = StringBuilder(answer)
                     session.messages.put(JSONObject().put("role", "assistant").put("content", answer))
                     store.save()
 
-                    val call = if (includeTools) LocalModels.parseToolCall(answer) else null
                     if (call == null || cancelled.get()) {
                         done = true
                     } else {
                         val (toolName, toolArgs) = call
+                        toolTrace.add(toolName)
                         ui.post { statusText.text = getString(R.string.tool_working) + toolName }
                         val result = try {
                             WebTools.execute(toolName, toolArgs)
@@ -1544,11 +1745,14 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 if (!cancelled.get()) error = e.message ?: e.javaClass.simpleName
             }
+            FileTools.endChanges()
+            WebTools.endInternetAccess()
             ui.post {
                 busy = false
                 sendButton.text = getString(R.string.send)
                 val lastView = assistantView
                 assistantView = null
+                applyPluginTheme()
                 when {
                     cancelled.get() -> statusText.text = getString(R.string.stopped)
                     error != null -> {
@@ -1570,8 +1774,25 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun sendExactFraction(): Boolean {
+        if (pendingAttachments.isNotEmpty()) return false
+        val text = inputText.text.toString().trim()
+        val spec = StudyTools.explicitFraction(text, getString(R.string.fractions_title)) ?: return false
+        val result = runCatching { StudyTools.render(this, spec.toString()) }
+            .getOrElse { it.localizedMessage ?: getString(R.string.local_decode_failed) }
+        val user = JSONObject().put("role", "user").put("content", text)
+        val answer = JSONObject().put("role", "assistant").put("content", result)
+        session.messages.put(user).put(answer)
+        if (session.title == "Новый чат") session.title = text.take(38)
+        store.save()
+        addBubble(text, true)
+        addBubble(result, false)
+        inputText.text.clear()
+        return true
+    }
+
     private fun sendMessage() {
-        if (busy) return
+        if (busy || sendExactFraction()) return
         if (localMode) {
             sendLocalMessage()
             return
@@ -1594,6 +1815,10 @@ class MainActivity : AppCompatActivity() {
 
         val userMsg = JSONObject().put("role", "user").put("content", text)
         if (imagePaths.isNotEmpty()) {
+            if (text.isBlank()) {
+                text = getString(R.string.vision_default_question)
+                userMsg.put("content", text)
+            }
             userMsg.put("images", JSONArray(imagePaths))
         }
         session.messages.put(userMsg)
@@ -1615,47 +1840,67 @@ class MainActivity : AppCompatActivity() {
         statusText.text = getString(R.string.thinking)
 
         val base = serverUrl
-        // Снимок истории для запроса: фото кодируются в base64.
-        val requestMessages = JSONArray()
-        requestMessages.put(
-            JSONObject().put("role", "system").put(
-                "content",
-                LocalModels.AGENT_PERSONA + "\n\n" + LocalModels.AGENT_CAPABILITIES +
-                    PluginTools.systemPromptAdditions()
-            )
-        )
-        for (i in 0 until session.messages.length()) {
-            val m = session.messages.getJSONObject(i)
-            val role = m.optString("role")
-            if (role != "user" && role != "assistant") continue
-            requestMessages.put(try { Attachments.toApiMessage(m) } catch (e: Exception) {
-                JSONObject().put("role", role).put("content", m.optString("content"))
-            })
-        }
-
+        val studyRequest = StudyTools.request.containsMatchIn(text)
+        val history = (0 until session.messages.length()).map { session.messages.getJSONObject(it) }
+        val webAllowed = session.allowInternet
+        val toolPermissions = session.agentTools
         Thread {
             var error: String? = null
+            WebTools.beginInternetAccess(webAllowed)
+            WebTools.beginToolPermissions(toolPermissions)
+            val toolTrace = mutableListOf<String>()
+            FileTools.beginChanges()
             try {
-                OllamaApi.chatWithTools(base, model, requestMessages, true, cancelled,
+                val requestMessages = JSONArray()
+                requestMessages.put(
+                    JSONObject().put("role", "system").put(
+                        "content",
+                        if (studyRequest) StudyTools.instructions
+                        else if (imagePaths.isEmpty()) LocalModels.AGENT_PERSONA + "\n\n" +
+                            LocalModels.AGENT_CAPABILITIES + PluginTools.systemPromptAdditions()
+                        else LocalModels.IMAGE_ASSISTANT
+                    )
+                )
+                for (m in history) {
+                    val role = m.optString("role")
+                    if (role != "user" && role != "assistant") continue
+                    requestMessages.put(try { Attachments.toApiMessage(m) } catch (e: Exception) {
+                        JSONObject().put("role", role).put("content", m.optString("content"))
+                    })
+                }
+
+                if (imagePaths.isNotEmpty() &&
+                    requestMessages.optJSONObject(requestMessages.length() - 1)?.optJSONArray("images")?.length() != imagePaths.size) {
+                    throw IllegalArgumentException(getString(R.string.vision_read_failed))
+                }
+                OllamaApi.chatWithTools(base, model, requestMessages, imagePaths.isEmpty() && !studyRequest, cancelled,
                     onDelta = { delta ->
                         assistantBuffer.append(delta)
-                        ui.post {
+                        if (!studyRequest) ui.post {
                             assistantView?.text = renderAnswer(MediaTools.mathToUnicode(assistantBuffer.toString()))
                             scrollDown()
                         }
                     },
                     onTool = { name ->
+                        toolTrace.add(name)
                         ui.post { statusText.text = getString(R.string.tool_working) + name }
                     })
+                if (studyRequest && !cancelled.get()) {
+                    assistantBuffer = StringBuilder(StudyTools.render(this, assistantBuffer.toString(), imagePaths.firstOrNull()))
+                }
+            } catch (_: VisionUnsupportedException) {
+                if (!cancelled.get()) error = getString(R.string.vision_server_missing)
             } catch (e: Exception) {
                 if (!cancelled.get()) error = e.message ?: e.javaClass.simpleName
             }
-            val answer = assistantBuffer.toString()
+            val answer = assistantBuffer.toString() + activitySummary(toolTrace, FileTools.endChanges())
+            WebTools.endInternetAccess()
             ui.post {
                 busy = false
                 sendButton.text = getString(R.string.send)
                 val lastView = assistantView
                 assistantView = null
+                applyPluginTheme()
                 when {
                     cancelled.get() -> statusText.text = getString(R.string.stopped)
                     error != null -> {

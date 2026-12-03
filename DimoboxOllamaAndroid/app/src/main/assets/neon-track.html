@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Неоновая трасса</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; height: 100dvh; overflow: hidden; background: #101528; color: #fff; font: 16px system-ui, sans-serif }
+canvas { display: block; width: 100%; height: 100%; touch-action: none }
+header { position: absolute; inset: 20px 20px auto; display: flex; justify-content: space-between; gap: 12px; pointer-events: none }
+header span, header strong { padding: .6em .8em; background: #121b32; border-radius: 12px }
+aside { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 28px; background: #101528bb }
+aside[hidden] { display: none }
+h1 { margin: 0; font-size: clamp(32px, 7vw, 64px) }
+p { max-width: 32ch; margin: 12px auto 24px; color: #e0e9fa }
+button { touch-action: manipulation; border: 0; border-radius: 16px; padding: .75em 1.4em; font: bold 18px system-ui; color: #191325; background: #ffb567 }
+nav { position: absolute; inset: auto 20px max(16px, env(safe-area-inset-bottom)) 20px; display: flex; gap: 12px }
+nav button { flex: 1; background: #22304c; color: #fff }
+nav[hidden] { display: none }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-hidden="true"></canvas>
+<header><strong>Неоновая трасса</strong><span id="score">0 м</span></header>
+<nav id="controls" hidden><button id="left">← Влево</button><button id="right">Вправо →</button></nav>
+<aside id="menu"><div><h1 id="heading">Неоновая трасса</h1><p id="hint">Меняй полосу и объезжай оранжевые кубы.</p><button id="play">Играть</button></div></aside>
+<script>
+const canvas = document.querySelector('#scene');
+const ctx = canvas.getContext('2d');
+const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
+const lanes = [-2.4, 0, 2.4];
+let width, height, lane = 1, position = 0, distance = 0, nextSpawn = 0;
+let blocks = [], running = false, previousTime = 0;
+
+function resize() {
+  const scale = Math.min(window.devicePixelRatio || 1, 2);
+  width = canvas.clientWidth;
+  height = canvas.clientHeight;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+}
+function project(x, y, z) {
+  const focal = Math.min(width, height) * 0.84;
+  const scale = focal / z;
+  return [width / 2 + x * scale, height * 0.36 + (2.65 - y) * scale];
+}
+function face(points, color) {
+  ctx.beginPath();
+  for (const [i, point] of points.entries()) {
+    const [x, y] = project(...point);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+function cube(x, z, size, colors) {
+  const l = x - size / 2, r = x + size / 2, b = z + size;
+  face([[l,0,z],[l,0,b],[l,size,b],[l,size,z]], colors[1]);
+  face([[r,0,z],[r,0,b],[r,size,b],[r,size,z]], colors[1]);
+  face([[l,size,z],[r,size,z],[r,size,b],[l,size,b]], colors[2]);
+  face([[l,0,z],[r,0,z],[r,size,z],[l,size,z]], colors[0]);
+}
+function start() {
+  lane = 1; position = 0; distance = 0; nextSpawn = 14; blocks = [];
+  running = true; ui.menu.hidden = true; ui.controls.hidden = false;
+}
+function shift(delta) {
+  if (running) lane = Math.max(0, Math.min(2, lane + delta));
+}
+function step(dt) {
+  const speed = 13 + Math.min(distance / 34, 15);
+  distance += speed * dt;
+  position += (lanes[lane] - position) * Math.min(1, dt * 13);
+  if (distance >= nextSpawn) {
+    blocks.push({ lane: Math.floor(Math.random() * 3), at: distance + 62 });
+    nextSpawn += 12 + Math.random() * 5;
+  }
+  blocks = blocks.filter(block => block.at - distance > 1.5);
+  ui.score.textContent = Math.floor(distance) + ' м';
+  if (blocks.some(block => {
+    const z = block.at - distance;
+    return z < 5.2 && z > 2.9 && Math.abs(lanes[block.lane] - position) < 1.1;
+  })) {
+    running = false;
+    ui.controls.hidden = true;
+    ui.heading.textContent = 'Заезд завершён';
+    ui.hint.textContent = 'Твой результат — ' + ui.score.textContent;
+    ui.play.textContent = 'Ещё раз';
+    ui.menu.hidden = false;
+  }
+}
+function draw() {
+  ctx.fillStyle = '#101528'; ctx.fillRect(0, 0, width, height);
+  face([[-3.6,0,1.3],[3.6,0,1.3],[3.6,0,90],[-3.6,0,90]], '#283651');
+  for (const x of [-3.6,3.6])
+    face([[x-.07,0,1.3],[x+.07,0,1.3],[x+.07,0,90],[x-.07,0,90]], '#67f5dc');
+  for (const x of [-1.2,1.2])
+    for (let z = 7 - distance % 6; z < 75; z += 6)
+      if (z > 1.5) face([[x-.034,0,z],[x+.034,0,z],[x+.034,0,z+2],[x-.034,0,z+2]], '#8497b2');
+  const player = { lane: -1, at: distance + 4 };
+  for (const block of [...blocks, player].sort((a,b) => b.at-a.at)) {
+    const z = block.at-distance;
+    if (block.lane === -1) cube(position, z, 0.9, ['#35bca7','#267f8e','#98ffe8']);
+    else cube(lanes[block.lane], z, 1.2, ['#ff894e','#a94736','#ffca72']);
+  }
+}
+function frame(time) {
+  const dt = Math.min(0.045, (time - previousTime) / 1000);
+  previousTime = time;
+  if (running) step(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+ui.left.onclick = () => shift(-1);
+ui.right.onclick = () => shift(1);
+ui.play.onclick = start;
+canvas.onpointerdown = event => shift(event.clientX < width / 2 ? -1 : 1);
+window.addEventListener('keydown', event => {
+  if (event.key === 'ArrowLeft') shift(-1);
+  if (event.key === 'ArrowRight') shift(1);
+});
+window.addEventListener('resize', resize);
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

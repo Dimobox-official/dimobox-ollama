@@ -9,6 +9,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 
+class VisionUnsupportedException : Exception()
+
 /** Минимальный клиент Ollama: модели, потоковый чат с инструментами, скачивание моделей. */
 object OllamaApi {
 
@@ -174,6 +176,12 @@ object OllamaApi {
     ): String {
         val answer = StringBuilder()
         val capabilities = modelCapabilities(base, model)
+        if ("vision" !in capabilities) {
+            if (messages.optJSONObject(messages.length() - 1)?.has("images") == true) {
+                throw VisionUnsupportedException()
+            }
+            for (i in 0 until messages.length()) messages.optJSONObject(i)?.remove("images")
+        }
         var round = 0
         while (round < 12) {
             round++

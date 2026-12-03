@@ -15,6 +15,31 @@ object FileTools {
         workspace = File(context.filesDir, "workspace").apply { mkdirs() }
     }
 
+    private val changes = ThreadLocal<MutableList<String>>()
+    fun beginChanges() { changes.set(mutableListOf()) }
+    fun endChanges(): List<String> = changes.get().orEmpty().toList().also { changes.remove() }
+
+    private fun record(path: String, before: List<String>, after: List<String>) {
+        val log = changes.get() ?: return
+        val common = if (before.size.toLong() * after.size <= 1_000_000L) {
+            val row = IntArray(after.size + 1)
+            for (old in before) {
+                var diagonal = 0
+                for (j in after.indices) {
+                    val previous = row[j + 1]
+                    row[j + 1] = if (old == after[j]) diagonal + 1 else maxOf(row[j], previous)
+                    diagonal = previous
+                }
+            }
+            row.last()
+        } else {
+            val prefix = before.zip(after).takeWhile { it.first == it.second }.size
+            prefix + before.asReversed().take(before.size - prefix).zip(after.asReversed().take(after.size - prefix))
+                .takeWhile { it.first == it.second }.size
+        }
+        if (common != before.size || common != after.size) log.add("$path  +${after.size - common} −${before.size - common}")
+    }
+
     fun workspacePath(): String = workspace?.absolutePath ?: ""
 
     /** Коллбек: агент записал .json в папку плагинов (для диалога «Подключить?»). Фоновый поток. */
@@ -56,8 +81,10 @@ object FileTools {
     private fun append(path: String, content: String): String {
         if (path.isBlank()) return "Пустой путь."
         val file = resolve(path)
+        val before = if (changes.get() != null && file.isFile) file.readLines() else emptyList()
         file.parentFile?.mkdirs()
         file.appendText(content)
+        if (changes.get() != null) record(path, before, file.readLines())
         return "Дописано в $path (${file.length() / 1024} КБ всего)."
     }
 
@@ -138,6 +165,7 @@ object FileTools {
     private fun write(path: String, content: String): String {
         if (path.isBlank()) return "Пустой путь."
         val file = resolve(path)
+        val before = if (changes.get() != null && file.isFile) file.readLines() else emptyList()
         file.parentFile?.mkdirs()
         var backup = ""
         if (file.exists()) {
@@ -146,6 +174,7 @@ object FileTools {
             backup = " Прежняя версия сохранена в ${file.name}.bak."
         }
         file.writeText(content)
+        if (changes.get() != null) record(path, before, file.readLines())
         if (path.trim().removePrefix("/").startsWith("plugins/") && file.extension == "json") {
             val problem = PluginTools.validate(file)
             if (problem == null) {

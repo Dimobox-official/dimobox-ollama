@@ -16,7 +16,31 @@ object WebTools {
 
     var downloadDir: File? = null
 
+    private val internet = ThreadLocal<Boolean>()
+    fun beginInternetAccess(allowed: Boolean) { internet.set(allowed) }
+    private val toolPermissions = ThreadLocal<Set<String>>()
+    fun beginToolPermissions(permissions: Set<String>) { toolPermissions.set(permissions) }
+    fun endInternetAccess() { internet.remove(); toolPermissions.remove() }
+    private fun isAllowed(name: String): Boolean {
+        val category = when {
+            name.startsWith("fs_") -> "files"
+            name.startsWith("shell_") -> "terminal"
+            name.startsWith("phone_") -> "phone"
+            name.startsWith("adb_") || name == "apk_inspect" -> "adb"
+            name in listOf("draw", "video_frames", "transcribe_audio") -> "media"
+            name.startsWith("plugin_") -> "plugins"
+            else -> return true
+        }
+        return toolPermissions.get()?.contains(category) != false
+    }
+    fun internetAllowed(): Boolean = internet.get() != false
+    fun isNetworkTool(name: String): Boolean =
+        name in listOf("web_search", "open_webpage", "download_file") ||
+            name.startsWith("browser_") || PluginTools.isNetworkTool(name)
+
     fun execute(name: String, args: JSONObject): String = when {
+        !isAllowed(name) -> "This tool is disabled in the chat’s agent permissions."
+        !internetAllowed() && isNetworkTool(name) -> "Internet tools are disabled for this chat. The user can turn on Internet in the composer."
         name == "web_search" -> webSearch(args.optString("query"))
         name == "open_webpage" -> openWebpage(args.optString("url"))
         name == "download_file" -> downloadFile(args.optString("url"), args.optString("filename"))

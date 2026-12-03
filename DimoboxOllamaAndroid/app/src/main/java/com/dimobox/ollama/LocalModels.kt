@@ -506,9 +506,9 @@ object LocalModels {
      * в последнее сообщение пользователя (так его видит mtmd).
      */
     fun buildPrompt(messages: JSONArray, maxMessages: Int = 12, toolsEnabled: Boolean = false,
-                    template: String = TEMPLATE_CHATML, withImage: Boolean = false): String {
-        val system = if (template == TEMPLATE_QWEN3) systemText(toolsEnabled)
-        else systemText(toolsEnabled)
+                    template: String = TEMPLATE_CHATML, withImage: Boolean = false,
+                    instructions: String? = null): String {
+        val system = instructions ?: if (withImage) IMAGE_ASSISTANT else systemText(toolsEnabled)
         var start = maxOf(0, messages.length() - maxMessages)
         // Начинаем с сообщения пользователя: иначе первый ход будет репликой ассистента.
         while (start < messages.length() - 1 && messages.getJSONObject(start).optString("role") !in
@@ -609,6 +609,10 @@ object LocalModels {
         }
         return sb.toString()
     }
+
+    const val IMAGE_ASSISTANT = "Answer the user’s question using the attached image. " +
+        "Respond in the user’s language. Describe what you can actually see. " +
+        "Provide code only when the user explicitly asks for code."
 
     private fun withMedia(content: String, addImage: Boolean): String =
         if (addImage) MEDIA_MARKER + "\n" + content else content

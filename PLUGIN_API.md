@@ -113,3 +113,15 @@ Export-ModuleMember -Function Initialize-DimoboxPlugin
 ```
 
 Publish the source, manifest, `LICENSE`, and README in a public GitHub repository. Do not include tokens, passwords, private data, compiled binaries, or DLLs.
+
+## Языковые плагины / Language plugins
+
+Android: включите JSON-плагин с `type: "language"` и объектом `strings`. Например:
+
+```json
+{"name":"spanish_actions","title":"Acciones en español","type":"language","strings":{"quick_actions":"Acciones","quick_action_permissions":"Permisos","new_action":"Nuevo botón","download_action":"Descargar archivo","app_language":"Idioma"}}
+```
+
+Android applies these overrides to participating interface labels. Unspecified labels fall back to the selected application language.
+
+Windows: in the existing plugin initializer, set `$Api.Translations['Действия'] = 'Acciones'`. Keys are the original Russian labels supplied to the localization helper. The top-level menus also accept overrides from this map. Restart the chat after enabling a Windows plugin.

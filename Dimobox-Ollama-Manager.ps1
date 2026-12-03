@@ -1,4 +1,9 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿param(
+    $EmbeddedPanel,
+    [scriptblock]$SelectChatModel
+)
+
+$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Net.Http
@@ -23,7 +28,7 @@ public static class DimoboxDpi {
 '@ -ErrorAction SilentlyContinue
     [void][DimoboxDpi]::Enable()
 } catch { }
-[System.Windows.Forms.Application]::EnableVisualStyles()
+if (-not $EmbeddedPanel) { [System.Windows.Forms.Application]::EnableVisualStyles() }
 
 $script:ApiRoot = 'http://127.0.0.1:11434'
 $script:OllamaExe = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
@@ -368,18 +373,22 @@ function Update-UiFieldTheme{
  }
 }
 
-$form = New-Object System.Windows.Forms.Form
-$form.Text = 'Dimobox Ollama Manager'
-$form.Size = New-Object System.Drawing.Size(1080, 720)
-$form.MinimumSize = New-Object System.Drawing.Size(1000, 680)
-$form.StartPosition = 'CenterScreen'
+if ($EmbeddedPanel) {
+    $form = $EmbeddedPanel
+} else {
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = 'Dimobox Ollama Manager'
+    $form.Size = New-Object System.Drawing.Size(1080, 720)
+    $form.MinimumSize = New-Object System.Drawing.Size(1000, 680)
+    $form.StartPosition = 'CenterScreen'
+    $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
+    $form.AutoScaleDimensions = New-Object System.Drawing.SizeF(96, 96)
+    $iconPath = Join-Path $PSScriptRoot 'Dimobox-Ollama.ico'
+    if (Test-Path -LiteralPath $iconPath) { $form.Icon = [System.Drawing.Icon]::ExtractAssociatedIcon($iconPath) }
+}
 $form.Font = (New-UiFont 10)
-$form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
-$form.AutoScaleDimensions = New-Object System.Drawing.SizeF(96, 96)
 $form.BackColor = $script:Ui.Base
 $form.ForeColor = $script:Ui.Text
-$iconPath = Join-Path $PSScriptRoot 'Dimobox-Ollama.ico'
-if (Test-Path -LiteralPath $iconPath) { $form.Icon = [System.Drawing.Icon]::ExtractAssociatedIcon($iconPath) }
 
 $headerPanel = New-Object System.Windows.Forms.Panel
 $headerPanel.Dock = 'Top'; $headerPanel.Height = 74
@@ -987,7 +996,7 @@ function Refresh-PluginStore {
  $storeList.Items.Clear();$storeDetails.Clear();$storeInstallButton.Enabled=$false
  $pluginStorePage.UseWaitCursor=$true;[System.Windows.Forms.Application]::DoEvents()
  try{
-  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.34'; Accept='application/json' } -TimeoutSec 30
+  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.35'; Accept='application/json' } -TimeoutSec 30
   if([int]$catalog.schema_version -ne 1 -or -not ($catalog.PSObject.Properties.Name -contains 'entries')){throw 'Неподдерживаемый формат каталога.'}
   $script:PluginCatalog=@($catalog.entries|Where-Object {$_.owner_approved -eq $true -and $_.approved_by -eq 'Dimobox' -and $_.ai_reviewed -eq $true -and $_.reviewed_commit -eq $_.commit -and $_.commit -match '^[a-f0-9]{40}$' -and $_.archive_sha256 -match '^[a-fA-F0-9]{64}$' -and $_.owner -match '^[A-Za-z0-9_.-]+$' -and $_.repo -match '^[A-Za-z0-9_.-]+$' -and $_.source -eq ("https://github.com/"+$_.owner+"/"+$_.repo) -and $_.license -and $_.name -and $_.version -and $_.review_report -and $_.reviewed_at -and $_.ai_model})
   foreach($entry in $script:PluginCatalog){[void]$storeList.Items.Add([pscustomobject]@{Entry=$entry;Display="$($entry.name)  v$($entry.version)  |  $($entry.license)  |  одобрено Dimobox"})}
@@ -1178,6 +1187,7 @@ $refreshButton.Add_Click({ Refresh-InstalledList })
 $openButton.Add_Click({
     $item = $installedList.SelectedItem
     if (-not $item) { [System.Windows.Forms.MessageBox]::Show('Выберите установленную модель.', 'Чат') | Out-Null; return }
+    if ($SelectChatModel) { & $SelectChatModel ([string]$item.Name); return }
     if (-not (Test-Path -LiteralPath $script:ChatGuiScript)) { [System.Windows.Forms.MessageBox]::Show('Графический чат не найден. Переустановите менеджер.', 'Чат') | Out-Null; return }
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     Start-Process -FilePath $powershell -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$script:ChatGuiScript`" -Model `"$($item.Name)`"" | Out-Null
@@ -1495,10 +1505,7 @@ $themeBox.Add_SelectedIndexChanged({if($themeBox.SelectedItem){Set-ManagerTheme 
 $tabs.Add_SelectedIndexChanged({if($tabs.SelectedTab -eq $permissionsPage){$permissionsPage.AutoScrollPosition=New-Object System.Drawing.Point(0,0)}})
 $tabs.Add_SelectedIndexChanged({Update-ManagerTabButtons})
 
-$form.Opacity=0
-$fadeTimer=New-Object System.Windows.Forms.Timer;$fadeTimer.Interval=15
-$fadeTimer.Add_Tick({$form.Opacity=[math]::Min(1.0,$form.Opacity+0.08);if($form.Opacity -ge 1){$fadeTimer.Stop()}}.GetNewClosure())
-$form.Add_Shown({
+function Initialize-ManagerView {
  if(-not $themeBox.SelectedItem){$themeBox.SelectedIndex=0}
  if(-not $langBox.SelectedItem){$langBox.SelectedIndex=0}
  Update-ManagerLanguage
@@ -1507,6 +1514,14 @@ $form.Add_Shown({
  Refresh-InstalledList
  Refresh-PluginList
  $script:ThemeTransitionReady=$true
- $fadeTimer.Start()
-})
-[void]$form.ShowDialog()
+}
+
+if ($EmbeddedPanel) {
+ Initialize-ManagerView
+} else {
+ $form.Opacity=0
+ $fadeTimer=New-Object System.Windows.Forms.Timer;$fadeTimer.Interval=15
+ $fadeTimer.Add_Tick({$form.Opacity=[math]::Min(1.0,$form.Opacity+0.08);if($form.Opacity -ge 1){$fadeTimer.Stop()}}.GetNewClosure())
+ $form.Add_Shown({Initialize-ManagerView;$fadeTimer.Start()})
+ [void]$form.ShowDialog()
+}
