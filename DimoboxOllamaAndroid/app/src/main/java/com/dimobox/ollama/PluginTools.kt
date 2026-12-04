@@ -28,7 +28,7 @@ import java.net.URLEncoder
  */
 object PluginTools {
 
-    data class Arg(val name: String, val description: String)
+    data class Arg(val name: String, val description: String, val required: Boolean = true)
 
     data class Plugin(
         val name: String,
@@ -191,8 +191,20 @@ object PluginTools {
             !(it.name == "time" && it.url == "https://worldtimeapi.org/api/timezone/{zone}")
     }
 
+    fun savedTheme(): ThemeStudio.Palette? = ThemeStudio.load(prefs)
+
     fun generatedTheme(): ThemeStudio.Palette? =
-        if (isEnabled(ThemeStudio.NAME)) ThemeStudio.load(prefs) else null
+        if (isEnabled(ThemeStudio.NAME) && ThemeStudio.usesSaved(prefs)) savedTheme() else null
+
+    fun useSavedTheme(value: Boolean) {
+        if (value && !isEnabled(ThemeStudio.NAME)) setEnabled(ThemeStudio.NAME, true)
+        ThemeStudio.useSaved(prefs, value)
+    }
+
+    fun editTheme(title: String, slot: String, color: String, media: String?) {
+        ThemeStudio.edit(checkNotNull(prefs), title, slot, color, media)
+        useSavedTheme(true)
+    }
 
     fun setEnabled(name: String, value: Boolean) {
         if (value) enabled.add(name) else enabled.remove(name)
@@ -227,7 +239,7 @@ object PluginTools {
             val required = JSONArray()
             p.args.forEach { a ->
                 props.put(a.name, JSONObject().put("type", "string").put("description", a.description))
-                required.put(a.name)
+                if (a.required) required.put(a.name)
             }
             arr.put(
                 JSONObject().put("type", "function").put("function", JSONObject()
@@ -244,7 +256,9 @@ object PluginTools {
         val plugin = enabledPlugins().firstOrNull { it.toolName == name }
             ?: return "Плагин не найден или выключен: $name"
         if (plugin === ThemeStudio.plugin) return ThemeStudio.apply(checkNotNull(prefs), args)
-        if (plugin === AndroidGameDev.plugin) return AndroidGameDev.create(appContext)
+        if (plugin === AndroidGameDev.plugin) {
+            return AndroidGameDev.result(appContext, AndroidGameDev.create(appContext, args))
+        }
         if (plugin === QuickActions.plugin) return QuickActions.propose(appContext, args)
         if (plugin.name == "time" && plugin.url == "https://worldtimeapi.org/api/timezone/{zone}") {
             val zone = args.optString("zone")

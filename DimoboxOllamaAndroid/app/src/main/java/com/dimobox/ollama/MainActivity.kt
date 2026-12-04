@@ -32,6 +32,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.widget.doAfterTextChanged
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
@@ -49,7 +50,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var chatContainer: LinearLayout
     private lateinit var attachmentsRow: LinearLayout
     private lateinit var inputText: EditText
-    private lateinit var sendButton: Button
+    private lateinit var sendButton: ImageButton
 
     private val ui = Handler(Looper.getMainLooper())
     private var busy = false
@@ -60,6 +61,69 @@ class MainActivity : AppCompatActivity() {
     private lateinit var store: SessionStore
     private lateinit var session: ChatSession
     private val pendingAttachments = mutableListOf<String>()
+    private var saveSource: String? = null
+    private var themeMediaSlot: String? = null
+    private var activeBackdrop: String? = null
+    private val openThemeMedia = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val slot = themeMediaSlot
+        themeMediaSlot = null
+        if (uri != null && slot != null) Thread {
+            val result = runCatching {
+                val type = contentResolver.getType(uri).orEmpty()
+                val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type).orEmpty()
+                require(extension in ThemeStudio.imageExtensions ||
+                    slot == "background" && extension in ThemeStudio.videoExtensions)
+                val folder = java.io.File(filesDir, "workspace/themes").apply { mkdirs() }
+                val target = java.io.File(folder, java.util.UUID.randomUUID().toString() + "." + extension)
+                try {
+                    val stream = contentResolver.openInputStream(uri) ?: error("Cannot open selected media.")
+                    stream.use { input -> target.outputStream().use { out ->
+                        val buffer = ByteArray(16 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            total += n
+                            require(total <= 96L * 1024 * 1024) { "Theme file exceeds 96 MB." }
+                            out.write(buffer, 0, n)
+                        }
+                    } }
+                    PluginTools.editTheme(getString(R.string.theme_custom), slot, "", target.absolutePath)
+                } catch (e: Exception) {
+                    target.delete()
+                    throw e
+                }
+            }
+            ui.post {
+                result.onSuccess { applyPluginTheme() }
+                    .onFailure { Toast.makeText(this, it.localizedMessage, Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+    private val openProjectFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val grant = runCatching { ProjectFolder.grant(this, uri) }
+            Toast.makeText(this, grant.fold({ getString(R.string.project_folder_ready) }, { it.localizedMessage }),
+                Toast.LENGTH_LONG).show()
+        }
+    }
+    private val saveDocument = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val source = saveSource
+        saveSource = null
+        val destination = result.data?.data
+        if (result.resultCode == RESULT_OK && source != null && destination != null) Thread {
+            val saved = runCatching {
+                val file = FileTools.artifact(source)
+                val out = contentResolver.openOutputStream(destination, "w") ?: error("Destination unavailable")
+                out.use { stream -> file.inputStream().use { it.copyTo(stream) } }
+                file.name
+            }
+            ui.post {
+                val message = saved.fold({ getString(R.string.file_saved, it) }, { it.localizedMessage })
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
 
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
@@ -76,6 +140,9 @@ class MainActivity : AppCompatActivity() {
     private var ctxSize: Int
         get() = prefs.getInt("ctx_size", 8192)
         set(value) = prefs.edit().putInt("ctx_size", value).apply()
+    private var fastLocal: Boolean
+        get() = prefs.getBoolean("fast_local", true)
+        set(value) = prefs.edit().putBoolean("fast_local", value).apply()
     private var agentRounds: Int
         get() = prefs.getInt("agent_rounds", 8)
         set(value) = prefs.edit().putInt("agent_rounds", value).apply()
@@ -203,8 +270,18 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        saveSource = savedInstanceState?.getString("file_to_save")
+        themeMediaSlot = savedInstanceState?.getString("theme_media_slot")
         setContentView(R.layout.activity_main)
         quickActionUi.restore(savedInstanceState)
+        quickActionUi.onChanged = ::refreshQuickActions
+        findViewById<View>(R.id.chatColumns).addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) {
+                val width = (right - left) / resources.displayMetrics.density
+                findViewById<View>(R.id.historyPane).visibility = if (width >= 730) View.VISIBLE else View.GONE
+                findViewById<View>(R.id.workspacePane).visibility = if (width >= 970) View.VISIBLE else View.GONE
+            }
+        }
         findViewById<View>(R.id.quickActionsButton).setOnClickListener { quickActionUi.show() }
 
         // Termux-режим включён по умолчанию: при установленном Termux просим разрешение один раз.
@@ -225,6 +302,19 @@ class MainActivity : AppCompatActivity() {
         attachmentsRow = findViewById(R.id.attachmentsRow)
         inputText = findViewById(R.id.inputText)
         sendButton = findViewById(R.id.sendButton)
+        statusText.doAfterTextChanged { statusText.visibility = if (it.isNullOrBlank()) View.GONE else View.VISIBLE }
+        findViewById<View>(R.id.chatBody).addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) {
+                val density = resources.displayMetrics.density
+                val column = minOf(right - left, (740 * density).toInt())
+                for (id in listOf(R.id.chatContainer, R.id.composerCard, R.id.statusText)) {
+                    val view = findViewById<View>(id)
+                    val margins = view.layoutParams as android.view.ViewGroup.MarginLayoutParams
+                    margins.width = (column - margins.leftMargin - margins.rightMargin).coerceAtLeast(1)
+                    view.layoutParams = margins
+                }
+            }
+        }
 
         WebTools.downloadDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
         FileTools.init(this)
@@ -249,7 +339,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         sendButton.setOnClickListener { if (busy) stopGeneration() else sendMessage() }
-        settingsButton.setOnClickListener { showSettings() }
+        settingsButton.setOnClickListener { if (!busy) showSettings() }
         sessionsButton.setOnClickListener { showSessions() }
         newChatButton.setOnClickListener { newSession() }
         attachButton.setOnClickListener { showAttachChoices() }
@@ -261,15 +351,19 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        findViewById<android.widget.VideoView>(R.id.themeBackgroundVideo).let { if (it.isPlaying) it.pause() }
         store.save()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         quickActionUi.save(outState)
+        outState.putString("file_to_save", saveSource)
+        outState.putString("theme_media_slot", themeMediaSlot)
         super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
+        findViewById<android.widget.VideoView>(R.id.themeBackgroundVideo)?.stopPlayback()
         recognizer?.destroy()
         if (llmHandle != 0L) {
             LlamaBridge.nativeFree(llmHandle)
@@ -282,6 +376,7 @@ class MainActivity : AppCompatActivity() {
     // ---------- Сессии ----------
 
     private fun newSession() {
+        if (busy) return
         store.save()
         session = ChatSession(model = selectedModelName() ?: "")
         store.add(session)
@@ -290,6 +385,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSessions() {
+        if (busy) return
         if (store.sessions.isEmpty()) return
         val titles = store.sessions.map { it.title }.toTypedArray()
         AlertDialog.Builder(this)
@@ -315,15 +411,119 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun refreshQuickActions() {
+        val strip = findViewById<LinearLayout>(R.id.quickActionStrip)
+        strip.removeAllViews()
+        fun add(label: String, run: () -> Unit) {
+            strip.addView(chatAction(label, run), LinearLayout.LayoutParams(-2, -2).apply {
+                marginEnd = (6 * resources.displayMetrics.density).toInt()
+            })
+        }
+        QuickActions.proposal(this)?.let { action ->
+            add(getString(R.string.review_quick_action, action.title)) { quickActionUi.approve(action) }
+        }
+        QuickActions.list(this).forEach { action -> add(action.title) { quickActionUi.showShortcut(action) } }
+        findViewById<View>(R.id.quickActionScroll).visibility = if (strip.childCount > 0) View.VISIBLE else View.GONE
+    }
+
+    private fun chatAction(label: String, run: () -> Unit) = Button(this).apply {
+        val density = resources.displayMetrics.density
+        val ink = composerTextColor()
+        val surface = PluginTools.generatedTheme()?.surface
+            ?: ContextCompat.getColor(this@MainActivity, R.color.dimobox_surface)
+        val body = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 13 * density
+            setColor(surface)
+            setStroke(density.toInt().coerceAtLeast(1), androidx.core.graphics.ColorUtils.setAlphaComponent(ink, 40))
+        }
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(ink, 25)),
+            body, null
+        )
+        text = label
+        isAllCaps = false
+        textSize = 13f
+        setTextColor(ink)
+        minHeight = (44 * density).toInt()
+        minimumHeight = minHeight
+        val padding = (12 * density).toInt()
+        setPaddingRelative(padding, 0, padding, 0)
+        setOnClickListener { run() }
+    }
+
+    private fun refreshSidePanels() {
+        val history = findViewById<LinearLayout>(R.id.historyPane)
+        val workspace = findViewById<LinearLayout>(R.id.workspacePane)
+        history.removeAllViews()
+        workspace.removeAllViews()
+        fun heading(panel: LinearLayout, textId: Int) {
+            panel.addView(TextView(this).apply {
+                setText(textId)
+                textSize = 17f
+                setTextColor(composerTextColor())
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(12, 12, 0, 12)
+            })
+        }
+        fun button(panel: LinearLayout, title: String, selected: Boolean = false, run: () -> Unit) {
+            panel.addView(Button(this).apply {
+                text = title
+                isAllCaps = false
+                textSize = 14f
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                val density = resources.displayMetrics.density
+                minimumHeight = (44 * density).toInt()
+                setPaddingRelative((12 * density).toInt(), 0, (8 * density).toInt(), 0)
+                val palette = PluginTools.generatedTheme()
+                val color = if (selected) palette?.accent ?: ContextCompat.getColor(this@MainActivity, R.color.dimobox_accent)
+                    else palette?.surface?.let(ThemeStudio::readableOn) ?: ContextCompat.getColor(this@MainActivity, R.color.dimobox_text)
+                setTextColor(color)
+                val attrs = android.util.TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackground, attrs, true)
+                if (attrs.resourceId != 0) setBackgroundResource(attrs.resourceId)
+                setOnClickListener { run() }
+            })
+        }
+        heading(history, R.string.sessions)
+        button(history, getString(R.string.new_chat)) { newSession() }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        history.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        store.sessions.take(80).forEach { entry ->
+            button(list, entry.title, selected = entry === session) {
+                if (!busy && entry !== session) {
+                    store.save()
+                    session = entry
+                    pendingAttachments.clear()
+                    renderSession()
+                }
+            }
+        }
+        heading(workspace, R.string.workspace_panel)
+        button(workspace, getString(R.string.agent_permissions)) { if (!busy) showAgentPermissions() }
+        button(workspace, getString(R.string.quick_actions)) { quickActionUi.show() }
+        button(workspace, getString(R.string.plugin_store)) { showPluginStore() }
+        button(workspace, getString(R.string.games_button)) { startActivity(Intent(this, GameActivity::class.java)) }
+        button(workspace, getString(R.string.project_folder)) { openProjectFolder.launch(null) }
+        button(workspace, getString(R.string.terminal_button)) { startActivity(Intent(this, TerminalActivity::class.java)) }
+    }
+
     private fun refreshInternetButton() {
         val button = findViewById<ImageButton>(R.id.internetButton)
         button.contentDescription = getString(if (session.allowInternet) R.string.internet_on else R.string.internet_off)
-        button.alpha = if (session.allowInternet) 1f else 0.55f
+        button.alpha = if (session.allowInternet) 1f else 0.6f
+        val color = if (session.allowInternet) PluginTools.generatedTheme()?.accent
+            ?: ContextCompat.getColor(this, R.color.dimobox_accent) else composerTextColor()
+        applyThemeIcon(button, "internet", R.drawable.ic_chat_globe, color, PluginTools.generatedTheme())
     }
 
     private fun renderSession() {
         refreshInternetButton()
+        refreshSidePanels()
+        refreshQuickActions()
         chatContainer.removeAllViews()
+        findViewById<View>(R.id.chatWelcome).visibility = View.VISIBLE
         for (i in 0 until session.messages.length()) {
             val m = session.messages.getJSONObject(i)
             val role = m.optString("role")
@@ -331,7 +531,12 @@ class MainActivity : AppCompatActivity() {
             val images = m.optJSONArray("images")
             val imagePath = if (images != null && images.length() > 0) images.getString(0) else null
             val displayText = if (role == "assistant") LocalModels.stripToolMarkup(m.optString("content")) else m.optString("content")
-            addBubble(displayText, role == "user", imagePath)
+            if (role == "assistant" && LocalModels.parseToolCall(m.optString("content")) != null) continue
+            val bubble = addBubble(displayText, role == "user", imagePath)
+            if (m.optString("kind") == "android_game") {
+                attachGameButton(bubble, m.optString("gameId", AndroidGameDev.LEGACY_ID))
+            }
+            attachDeliveries(bubble, m)
         }
         refreshAttachmentsRow()
         statusText.text = getString(R.string.empty_chat)
@@ -473,10 +678,28 @@ class MainActivity : AppCompatActivity() {
         layout.addView(downloadButton)
         layout.addView(autopilotInfo)
         layout.addView(autopilotButton)
+        layout.addView(Button(this).apply {
+            setText(R.string.agent_keyboard)
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setTitle(R.string.agent_keyboard)
+                    .setMessage(R.string.agent_keyboard_help)
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        startActivity(Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS))
+                    }.setNegativeButton(android.R.string.cancel, null).show()
+            }
+        })
         layout.addView(pluginsButton)
         layout.addView(Button(this).apply {
             setText(R.string.agent_permissions)
             setOnClickListener { if (!busy) showAgentPermissions() }
+        })
+        layout.addView(Button(this).apply {
+            setText(R.string.chat_appearance)
+            setOnClickListener { showAppearance() }
+        })
+        layout.addView(Button(this).apply {
+            setText(R.string.project_folder)
+            setOnClickListener { openProjectFolder.launch(null) }
         })
         layout.addView(Button(this).apply {
             text = PluginTools.translate("app_language", getString(R.string.app_language))
@@ -532,6 +755,9 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateAutopilotLabel()
+        findViewById<android.widget.VideoView>(R.id.themeBackgroundVideo)?.let {
+            if (it.visibility == View.VISIBLE) it.start()
+        }
     }
 
     private fun updateAutopilotLabel() {
@@ -585,6 +811,11 @@ class MainActivity : AppCompatActivity() {
         val (_, ctxField) = field(getString(R.string.advanced_ctx), ctxSize)
         val (_, roundsField) = field(getString(R.string.advanced_rounds), agentRounds)
         val (_, tokensField) = field(getString(R.string.advanced_tokens), maxTokens)
+        val fastCheck = android.widget.Switch(this).apply {
+            setText(R.string.fast_local)
+            isChecked = fastLocal
+            layout.addView(this)
+        }
         val shellCheck = android.widget.CheckBox(this).apply {
             text = getString(R.string.shell_enabled)
             isChecked = prefs.getBoolean("shell_enabled", true)
@@ -620,6 +851,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.advanced_button)
             .setView(ScrollView(this).apply { addView(layout) })
             .setPositiveButton(R.string.save) { _, _ ->
+                fastLocal = fastCheck.isChecked
                 ctxSize = ctxField.text.toString().toIntOrNull()?.coerceIn(512, 32768) ?: 8192
                 agentRounds = roundsField.text.toString().toIntOrNull()?.coerceIn(1, 64) ?: 8
                 maxTokens = tokensField.text.toString().toIntOrNull()?.coerceIn(128, 32768) ?: 1024
@@ -793,13 +1025,71 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshModeUi() {
-        modelSpinner.isEnabled = !localMode
+        modelSpinner.visibility = if (localMode) View.GONE else View.VISIBLE
         statusText.text = if (localMode) {
             val name = localModelPath?.substringAfterLast('/') ?: getString(R.string.local_no_model)
             getString(R.string.local_active) + ": " + name
         } else {
             getString(R.string.empty_chat)
         }
+    }
+
+    private fun setSendState(stopping: Boolean) {
+        val palette = PluginTools.generatedTheme()
+        val accentText = ThemeStudio.readableOn(palette?.elements?.get("send")?.color
+            ?: palette?.accent ?: ContextCompat.getColor(this, R.color.dimobox_text))
+        applyThemeIcon(sendButton, if (stopping) "" else "send",
+            if (stopping) R.drawable.ic_chat_stop else R.drawable.ic_chat_send, accentText, palette)
+        sendButton.contentDescription = getString(if (stopping) R.string.stop else R.string.send)
+    }
+
+    private fun composerTextColor(): Int {
+        val palette = PluginTools.generatedTheme()
+        return (palette?.elements?.get("composer")?.color ?: palette?.surface)?.let(ThemeStudio::readableOn)
+            ?: ContextCompat.getColor(this, R.color.dimobox_text)
+    }
+
+    private fun showAppearance() {
+        val themes = listOfNotNull(getString(R.string.chat_standard_theme), PluginTools.savedTheme()?.title)
+        AlertDialog.Builder(this).setTitle(R.string.chat_appearance)
+            .setSingleChoiceItems(themes.toTypedArray(), if (PluginTools.generatedTheme() != null) 1 else 0) { dialog, which ->
+                PluginTools.useSavedTheme(which == 1)
+                applyPluginTheme()
+                renderSession()
+                refreshModeUi()
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setNeutralButton(R.string.theme_edit) { _, _ -> showThemeEditor() }
+            .show()
+    }
+
+    private fun showThemeEditor() {
+        AlertDialog.Builder(this).setTitle(R.string.theme_edit)
+            .setItems(resources.getStringArray(R.array.theme_slots)) { _, index ->
+                val slot = ThemeStudio.slots[index]
+                val fill = PluginTools.savedTheme()?.elements?.get(slot)?.color
+                val field = EditText(this).apply {
+                    setSingleLine()
+                    setHint(R.string.theme_element_color)
+                    if (fill != null) setText("#%06X".format(fill and 0xffffff))
+                }
+                val editor = AlertDialog.Builder(this).setTitle(resources.getStringArray(R.array.theme_slots)[index])
+                    .setView(field)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.save) { _, _ ->
+                        runCatching { PluginTools.editTheme(getString(R.string.theme_custom), slot, field.text.toString().trim(), null) }
+                            .onSuccess { applyPluginTheme() }
+                            .onFailure { Toast.makeText(this, it.localizedMessage, Toast.LENGTH_LONG).show() }
+                    }
+                if (slot == "background" || slot in ThemeStudio.icons) {
+                    editor.setNeutralButton(R.string.theme_media_pick) { _, _ ->
+                        themeMediaSlot = slot
+                        openThemeMedia.launch(if (slot == "background") arrayOf("image/*", "video/*") else arrayOf("image/*"))
+                    }
+                }
+                editor.show()
+            }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
     private fun showLocalModelChoices() {
@@ -1005,7 +1295,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         busy = true
-        sendButton.text = getString(R.string.stop)
+        setSendState(stopping = true)
         cancelled.set(false)
         statusText.text = getString(R.string.local_downloading)
         Thread {
@@ -1024,7 +1314,7 @@ class MainActivity : AppCompatActivity() {
             }
             ui.post {
                 busy = false
-                sendButton.text = getString(R.string.send)
+                setSendState(stopping = false)
                 when {
                     cancelled.get() -> statusText.text = getString(R.string.stopped)
                     error != null -> {
@@ -1066,7 +1356,7 @@ class MainActivity : AppCompatActivity() {
     private fun pullModel(name: String) {
         if (busy) return
         busy = true
-        sendButton.text = getString(R.string.stop)
+        setSendState(stopping = true)
         cancelled.set(false)
         val base = serverUrl
         Thread {
@@ -1081,7 +1371,7 @@ class MainActivity : AppCompatActivity() {
             }
             ui.post {
                 busy = false
-                sendButton.text = getString(R.string.send)
+                setSendState(stopping = false)
                 if (error != null && !cancelled.get()) {
                     statusText.text = error
                 } else if (cancelled.get()) {
@@ -1292,11 +1582,11 @@ class MainActivity : AppCompatActivity() {
     /** Мысли модели (блоки <think>...</think>) выводятся мелким серым текстом, как в других чатах. */
     private fun renderAnswer(text: String): CharSequence {
         val sb = android.text.SpannableStringBuilder()
-        val re = Regex("<think>([\\s\\S]*?)(?:</think>|$)")
+        val re = Regex("<(think|work_note)>([\\s\\S]*?)(?:</\\1>|$)")
         var last = 0
         for (m in re.findAll(text)) {
             sb.append(text.substring(last, m.range.first))
-            val thought = m.groupValues[1].trim()
+            val thought = m.groupValues[2].trim()
             if (thought.isNotEmpty()) {
                 val start = sb.length
                 sb.append(thought)
@@ -1322,42 +1612,136 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun activitySummary(tools: List<String>, changes: List<String>): String = buildString {
-        if (tools.isNotEmpty()) append("\n\n").append(getString(R.string.work_summary))
+        if (tools.isEmpty() && changes.isEmpty()) return@buildString
+        append("\n\n<work_note>")
+        if (tools.isNotEmpty()) append(getString(R.string.work_summary))
             .append(": ").append(tools.distinct().joinToString(" → "))
-        if (changes.isNotEmpty()) append("\n\n").append(getString(R.string.file_changes))
-            .append(":\n").append(changes.joinToString("\n"))
+        if (changes.isNotEmpty()) {
+            if (tools.isNotEmpty()) append("\n\n")
+            append(getString(R.string.file_changes)).append(":\n").append(changes.joinToString("\n"))
+        }
+        append("</work_note>")
     }
 
     private fun applyPluginTheme() {
         val palette = PluginTools.generatedTheme()
         fun color(id: Int) = ContextCompat.getColor(this, id)
-        val background = palette?.background ?: color(R.color.dimobox_base)
-        val surface = palette?.surface ?: color(R.color.dimobox_surface)
-        val accent = palette?.accent ?: color(R.color.dimobox_user_bubble)
-        findViewById<View>(R.id.chatRoot).setBackgroundColor(background)
-        for (id in listOf(R.id.chatToolbar, R.id.chatComposer, R.id.attachmentsRow)) {
-            findViewById<View>(id).setBackgroundColor(surface)
+        fun element(key: String) = palette?.elements?.get(key)?.color
+        val background = element("background") ?: palette?.background ?: color(R.color.dimobox_base)
+        val surface = element("composer") ?: palette?.surface ?: color(R.color.dimobox_surface)
+        val accent = element("send") ?: palette?.accent
+        val media = palette?.media?.let { runCatching { ThemeStudio.validateMedia(it, video = true) }.getOrNull() }
+        applyBackdrop(media)
+        findViewById<View>(R.id.chatRoot).setBackgroundColor(if (activeBackdrop != null) android.graphics.Color.TRANSPARENT else background)
+        val foreground = element("text") ?: if (activeBackdrop != null) color(R.color.dimobox_text)
+            else palette?.let { ThemeStudio.readableOn(background) } ?: color(R.color.dimobox_text)
+        val toolbar = element("toolbar")
+        findViewById<View>(R.id.chatToolbar).setBackgroundColor(toolbar ?: android.graphics.Color.TRANSPARENT)
+        val toolbarText = toolbar?.let(ThemeStudio::readableOn) ?: foreground
+        for ((key, id) in listOf("history" to R.id.historyPane, "workspace" to R.id.workspacePane)) {
+            findViewById<View>(id).setBackgroundColor(element(key) ?: palette?.surface ?: color(R.color.dimobox_sidebar))
         }
-        val accentText = if (palette != null) ThemeStudio.readableOn(accent) else android.graphics.Color.WHITE
-        val surfaceText = if (palette != null) ThemeStudio.readableOn(surface) else color(R.color.dimobox_text)
-        sendButton.backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
-        sendButton.setTextColor(accentText)
-        inputText.backgroundTintList = palette?.let { android.content.res.ColorStateList.valueOf(surface) }
+        val composer = findViewById<View>(R.id.composerCard)
+        composer.backgroundTintList = palette?.let { android.content.res.ColorStateList.valueOf(surface) }
+        val surfaceText = composerTextColor()
+        sendButton.backgroundTintList = accent?.let { android.content.res.ColorStateList.valueOf(it) }
+        setSendState(stopping = busy)
+        applyThemeIcon(sessionsButton, "sessions", R.drawable.ic_chat_history, toolbarText, palette)
+        applyThemeIcon(newChatButton, "newChat", R.drawable.ic_chat_new, toolbarText, palette)
+        applyThemeIcon(settingsButton, "settings", R.drawable.ic_chat_settings, toolbarText, palette)
+        applyThemeIcon(attachButton, "attach", R.drawable.ic_chat_attach, surfaceText, palette)
+        applyThemeIcon(micButton, "mic", R.drawable.ic_chat_voice, surfaceText, palette)
+        applyThemeIcon(findViewById(R.id.quickActionsButton), "actions", R.drawable.ic_chat_actions, surfaceText, palette)
+        for (id in listOf(R.id.chatBrand, R.id.chatWelcomeTitle)) findViewById<TextView>(id).setTextColor(foreground)
         inputText.setTextColor(surfaceText)
         inputText.setHintTextColor(if (palette != null) surfaceText else color(R.color.dimobox_muted))
-        statusText.setTextColor(if (palette != null) ThemeStudio.readableOn(background) else color(R.color.dimobox_muted))
+        statusText.setTextColor(if (palette != null) foreground else color(R.color.dimobox_muted))
         for (i in 0 until chatContainer.childCount) {
             styleChatBubble(chatContainer.getChildAt(i) as LinearLayout, palette)
+        }
+        refreshInternetButton()
+        refreshSidePanels()
+    }
+
+    private fun applyBackdrop(path: String?) {
+        if (path == activeBackdrop) return
+        val image = findViewById<ImageView>(R.id.themeBackgroundImage)
+        val video = findViewById<android.widget.VideoView>(R.id.themeBackgroundVideo)
+        val shade = findViewById<View>(R.id.themeBackgroundShade)
+        video.stopPlayback()
+        image.setImageDrawable(null)
+        image.visibility = View.GONE
+        video.visibility = View.GONE
+        shade.visibility = View.GONE
+        activeBackdrop = path
+        if (path == null) return
+        if (java.io.File(path).extension.lowercase() in ThemeStudio.videoExtensions) {
+            video.visibility = View.VISIBLE
+            video.setOnPreparedListener { it.isLooping = true; it.setVolume(0f, 0f) }
+            video.setOnErrorListener { _, _, _ ->
+                if (activeBackdrop == path) {
+                    applyBackdrop(null)
+                    findViewById<View>(R.id.chatRoot).setBackgroundResource(R.color.dimobox_base)
+                }
+                true
+            }
+            video.setVideoPath(path)
+            video.start()
+        } else {
+            val bitmap = decodeThemeBitmap(path, 1600)
+            if (bitmap == null) {
+                activeBackdrop = null
+                return
+            }
+            image.setImageBitmap(bitmap)
+            image.visibility = View.VISIBLE
+        }
+        shade.visibility = View.VISIBLE
+    }
+
+    private fun decodeThemeBitmap(path: String, edge: Int): android.graphics.Bitmap? {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, options)
+        options.inSampleSize = 1
+        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > edge * 2) {
+            options.inSampleSize *= 2
+        }
+        options.inJustDecodeBounds = false
+        return BitmapFactory.decodeFile(path, options)
+    }
+
+    private fun applyThemeIcon(button: ImageButton, slot: String, fallback: Int, tint: Int, palette: ThemeStudio.Palette?) {
+        val style = palette?.elements?.get(slot)
+        val image = style?.image?.let { decodeThemeBitmap(it, 96) }
+        button.clearColorFilter()
+        if (image != null) {
+            button.imageTintList = null
+            button.setImageBitmap(image)
+            button.scaleType = ImageView.ScaleType.FIT_CENTER
+            val pad = (9 * resources.displayMetrics.density).toInt()
+            button.setPadding(pad, pad, pad, pad)
+        } else {
+            button.setImageResource(fallback)
+            button.imageTintList = android.content.res.ColorStateList.valueOf(
+                if (slot == "send") tint else style?.color ?: tint)
+            button.scaleType = ImageView.ScaleType.CENTER
+            button.setPadding(0, 0, 0, 0)
         }
     }
 
     private fun styleChatBubble(row: LinearLayout, palette: ThemeStudio.Palette?) {
-        val isUser = row.gravity == Gravity.END
+        val isUser = (row.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK) == Gravity.END
         val bubble = row.findViewById<View>(R.id.bubble)
         val text = row.findViewById<TextView>(R.id.messageText)
-        val fill = palette?.let { if (isUser) it.accent else it.surface }
+        val fill = palette?.elements?.get(if (isUser) "user" else "assistant")?.color
+            ?: palette?.let { if (isUser) it.accent else it.surface }
+        if (isUser || fill != null) {
+            bubble.setBackgroundResource(if (isUser) R.drawable.bg_bubble_user else R.drawable.bg_bubble_assistant)
+        } else {
+            bubble.background = null
+        }
         bubble.backgroundTintList = fill?.let { android.content.res.ColorStateList.valueOf(it) }
-        text.setTextColor(fill?.let(ThemeStudio::readableOn)
+        text.setTextColor(palette?.elements?.get("text")?.color ?: fill?.let(ThemeStudio::readableOn)
             ?: ContextCompat.getColor(this, R.color.dimobox_text))
     }
 
@@ -1369,8 +1753,13 @@ class MainActivity : AppCompatActivity() {
         view.tag = text // исходный текст для меню и медиа
         view.text = if (isUser) text else renderAnswer(MediaTools.mathToUnicode(text))
         if (!isUser) view.movementMethod = android.text.method.LinkMovementMethod.getInstance()
-        bubble.setBackgroundResource(if (isUser) R.drawable.bg_bubble_user else R.drawable.bg_bubble_assistant)
         row.gravity = if (isUser) Gravity.END else Gravity.START
+        if (isUser) {
+            row.setPaddingRelative((36 * resources.displayMetrics.density).toInt(), 0, 0, 0)
+        } else {
+            val line = (4 * resources.displayMetrics.density).toInt()
+            view.setPaddingRelative(line, view.paddingTop, line, view.paddingBottom)
+        }
         styleChatBubble(row, PluginTools.generatedTheme())
         if (imagePath != null && java.io.File(imagePath).exists()) {
             val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
@@ -1384,6 +1773,7 @@ class MainActivity : AppCompatActivity() {
             true
         }
         chatContainer.addView(row)
+        findViewById<View>(R.id.chatWelcome).visibility = View.GONE
         scrollDown()
         return view
     }
@@ -1413,24 +1803,7 @@ class MainActivity : AppCompatActivity() {
                 bubble.addView(iv, 0)
             }
         }
-        for (path in files) {
-            val f = java.io.File(path)
-            if (!f.isFile) continue
-            val sizeKb = f.length() / 1024
-            val sizeText = if (sizeKb >= 1024) String.format("%.1f МБ", sizeKb / 1024f) else "$sizeKb КБ"
-            val card = TextView(this)
-            card.text = "📄 ${f.name} · $sizeText"
-            card.setBackgroundResource(R.drawable.bg_file_card)
-            card.setTextColor(ContextCompat.getColor(this, R.color.dimobox_text))
-            card.setPadding(28, 20, 28, 20)
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            lp.topMargin = 10
-            lp.marginStart = 12
-            card.layoutParams = lp
-            card.setOnClickListener { openFile(path) }
-            bubble.addView(card)
-        }
+        for (path in files + images) addFileCard(bubble, path)
     }
 
     /** Дорисовывает медиа в пузырь ассистента после завершения потоковой генерации. */
@@ -1482,17 +1855,122 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveToDownloads(path: String) {
-        try {
-            val src = java.io.File(path)
-            val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                ?: java.io.File(filesDir, "downloads").apply { mkdirs() }
-            dir.mkdirs()
-            val target = java.io.File(dir, src.name)
-            src.copyTo(target, overwrite = true)
-            Toast.makeText(this, getString(R.string.file_saved, target.absolutePath), Toast.LENGTH_LONG).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_SHORT).show()
+        runCatching {
+            val file = FileTools.artifact(path)
+            saveSource = file.absolutePath
+            saveDocument.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                type = mimeOf(path).takeUnless { it == "*/*" } ?: "application/octet-stream"
+                addCategory(Intent.CATEGORY_OPENABLE)
+                putExtra(Intent.EXTRA_TITLE, file.name)
+            })
+        }.onFailure { Toast.makeText(this, it.localizedMessage, Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun storeDeliveries(message: JSONObject, deliveries: FileTools.Deliveries): JSONObject {
+        if (deliveries.files.isNotEmpty()) message.put("files", JSONArray(deliveries.files))
+        deliveries.release?.let { message.put("release", it.json()) }
+        return message
+    }
+
+    private fun attachDeliveries(answer: TextView, message: JSONObject) {
+        val bubble = answer.parent as LinearLayout
+        val files = message.optJSONArray("files")
+        for (index in 0 until (files?.length() ?: 0)) {
+            addFileCard(bubble, files!!.getString(index))
         }
+        message.optJSONObject("release")?.let { proposal ->
+            val cached = runCatching { PhoneBuildTools.release(proposal) }.getOrNull() ?: return@let
+            bubble.addView(chatAction(getString(R.string.github_release_action)) { confirmRelease(cached) },
+                LinearLayout.LayoutParams(-2, -2))
+        }
+    }
+
+    private fun addFileCard(bubble: LinearLayout, path: String) {
+        val file = runCatching { FileTools.artifact(path) }.getOrNull() ?: return
+        val canonical = file.absolutePath
+        if ((0 until bubble.childCount).any { bubble.getChildAt(it).tag == canonical }) return
+        val card = LinearLayout(this).apply {
+            tag = canonical
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_chat_composer)
+            val pad = (10 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+            addView(TextView(this@MainActivity).apply {
+                text = file.name
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.dimobox_text))
+                textSize = 14f
+                setOnClickListener { openFile(canonical) }
+            })
+            addView(LinearLayout(this@MainActivity).apply {
+                addView(chatAction(getString(R.string.file_save_as)) { saveToDownloads(canonical) })
+                addView(chatAction(getString(R.string.file_share)) { shareFile(canonical) })
+            })
+            addView(chatAction(getString(R.string.github_release_action)) { showReleaseForm(canonical) })
+        }
+        bubble.addView(card, LinearLayout.LayoutParams(-2, -2).apply {
+            topMargin = (8 * resources.displayMetrics.density).toInt()
+        })
+    }
+
+    private fun showReleaseForm(path: String) {
+        if (busy) return
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, 0, pad, 0)
+        }
+        val repo = EditText(this).apply { hint = "owner/repo"; setSingleLine() }
+        val tag = EditText(this).apply { hint = "v1.0.0"; setSingleLine() }
+        form.addView(repo)
+        form.addView(tag)
+        AlertDialog.Builder(this).setTitle(R.string.github_release_action).setView(form)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                runCatching {
+                    PhoneBuildTools.release(JSONObject().put("path", path)
+                        .put("repo", repo.text.toString()).put("tag", tag.text.toString()))
+                }.onSuccess(::confirmRelease)
+                    .onFailure { Toast.makeText(this, it.localizedMessage, Toast.LENGTH_LONG).show() }
+            }.show()
+    }
+
+    private fun confirmRelease(release: PhoneBuildTools.Release) {
+        if (busy) return
+        if (!session.allowInternet || !session.agentTools.containsAll(listOf("files", "terminal"))) {
+            Toast.makeText(this, R.string.github_release_permissions, Toast.LENGTH_LONG).show()
+            return
+        }
+        val filename = java.io.File(release.path).name
+        AlertDialog.Builder(this).setTitle(R.string.github_release_action)
+            .setMessage(getString(R.string.github_release_confirm, filename, release.repo, release.tag))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.github_release_publish) { _, _ ->
+                runArtifactTask(R.string.github_release_progress) {
+                    val url = PhoneBuildTools.publish(applicationContext, release)
+                    JSONObject().put("content", getString(R.string.github_release_done, url))
+                }
+            }.show()
+    }
+
+    private fun runArtifactTask(status: Int, action: () -> JSONObject) {
+        if (busy) return
+        busy = true
+        sendButton.isEnabled = false
+        statusText.setText(status)
+        Thread {
+            val message = runCatching(action).getOrElse {
+                JSONObject().put("content", getString(R.string.file_action_error, it.localizedMessage.orEmpty()))
+            }.put("role", "assistant")
+            ui.post {
+                busy = false
+                sendButton.isEnabled = true
+                session.messages.put(message)
+                store.save()
+                attachDeliveries(addBubble(message.optString("content"), false), message)
+                refreshModeUi()
+                scrollDown()
+            }
+        }.start()
     }
 
     /** Долгое нажатие на сообщение: копировать/спросить + действия с файлами. */
@@ -1509,7 +1987,7 @@ class MainActivity : AppCompatActivity() {
             val sub = popup.menu.addSubMenu(0, 0, 2, "📄 $name")
             val actions = listOf(
                 R.string.file_open, R.string.file_send, R.string.file_ask,
-                R.string.file_copy_path, R.string.file_share, R.string.file_save_downloads
+                R.string.file_copy_path, R.string.file_share, R.string.file_save_as
             )
             actions.forEachIndexed { idx, titleRes ->
                 sub.add(0, nextId, 0, titleRes)
@@ -1612,11 +2090,12 @@ class MainActivity : AppCompatActivity() {
 
         busy = true
         cancelled.set(false)
-        sendButton.text = getString(R.string.stop)
+        setSendState(stopping = true)
         assistantBuffer = StringBuilder()
         assistantView = addBubble(getString(R.string.thinking), isUser = false)
         statusText.text = getString(R.string.local_loading)
 
+        val useFastLocal = fastLocal
         val webAllowed = session.allowInternet
         val toolPermissions = session.agentTools
         Thread {
@@ -1626,7 +2105,8 @@ class MainActivity : AppCompatActivity() {
             val toolTrace = mutableListOf<String>()
             FileTools.beginChanges()
             try {
-                val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+                val cores = Runtime.getRuntime().availableProcessors()
+                val threads = cores.coerceIn(1, if (useFastLocal) 4 else 8)
                 if (llmHandle == 0L) {
                     llmHandle = LlamaBridge.nativeInit(modelPath, threads, ctxSize)
                     if (llmHandle == 0L) throw RuntimeException("Не удалось загрузить модель в память")
@@ -1651,12 +2131,13 @@ class MainActivity : AppCompatActivity() {
                 var done = false
                 while (!done && round < agentRounds && !cancelled.get()) {
                     round++
-                    val useImage = imagePath != null
+                    val useImage = imagePath != null && round == 1
                     val roundBuffer = StringBuilder()
                     ui.post {
                         statusText.text = getString(R.string.thinking)
                         assistantView?.text = ""
                     }
+                    var lastPreviewAt = -100L
                     val tokenCallback = object : LlamaBridge.TokenCallback {
                         override fun onToken(piece: String): Boolean {
                             val previousLength = roundBuffer.length
@@ -1665,7 +2146,9 @@ class MainActivity : AppCompatActivity() {
                                 GemmaTurnEnd.find(roundBuffer, maxOf(0, previousLength - 16))?.range?.first
                             } else null
                             if (stopAt != null) roundBuffer.setLength(stopAt)
-                            if (structuredPrompt == null) {
+                            val now = android.os.SystemClock.uptimeMillis()
+                            if (structuredPrompt == null && (now - lastPreviewAt >= 75 || stopAt != null)) {
+                                lastPreviewAt = now
                                 val display = MediaTools.mathToUnicode(LocalModels.stripToolMarkup(roundBuffer.toString()))
                                 ui.post {
                                     assistantView?.text = renderAnswer(display)
@@ -1676,20 +2159,51 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     val messages = session.messages
-                    var historySize = if (structuredPrompt != null) 1 else minOf(24, messages.length())
-                    var includeTools = !useImage && structuredPrompt == null
+                    val shortGreeting = useFastLocal && imagePath == null &&
+                        Regex("""(?iu)^\s*(привет|здравствуй|hello|hi|hey|спасибо|thanks)[.!?\s]*$""").matches(text)
+                    val recentLimit = if (useFastLocal && imagePath == null) 12 else 24
+                    var historySize = if (structuredPrompt != null || shortGreeting) 1 else minOf(recentLimit, messages.length())
+                    if (useFastLocal && imagePath == null && structuredPrompt == null && !shortGreeting) {
+                        var budget = 6500
+                        var count = 0
+                        for (index in messages.length() - 1 downTo maxOf(0, messages.length() - historySize)) {
+                            val size = messages.getJSONObject(index).optString("content").length
+                            if (index != messages.length() - 1 && size > budget) break
+                            budget -= size
+                            count++
+                        }
+                        historySize = count.coerceAtLeast(1)
+                    }
+                    val effectiveHistory = historySize
+                    var includeTools = structuredPrompt == null && !shortGreeting
+                    var retryEmpty = false
                     while (!cancelled.get()) {
+                        val instructions = when {
+                            shortGreeting -> "Reply briefly and naturally to the user in their language."
+                            else -> structuredPrompt
+                        }
                         val prompt = LocalModels.buildPrompt(messages, historySize, includeTools,
-                            template, useImage, structuredPrompt)
+                            template, useImage, instructions)
                         try {
                             val ok = if (useImage && imagePath != null) {
                                 LlamaBridge.nativeGenerateImage(llmHandle, prompt, imagePath, maxTokens, tokenCallback)
                             } else {
-                                val limit = if (studyRequest) minOf(maxTokens, 1200) else if (structuredPrompt != null) minOf(maxTokens, 384) else maxTokens
+                                val limit = when {
+                                    studyRequest -> minOf(maxTokens, 1200)
+                                    structuredPrompt != null -> minOf(maxTokens, 384)
+                                    shortGreeting -> minOf(maxTokens, 48)
+                                    useFastLocal && imagePath == null -> minOf(maxTokens, 512)
+                                    else -> maxTokens
+                                }
                                 LlamaBridge.nativeGenerate(llmHandle, prompt, limit, tokenCallback)
                             }
                             if (!ok) throw IllegalStateException(getString(R.string.local_decode_failed))
                             if (roundBuffer.isBlank() && !cancelled.get()) {
+                                if (!retryEmpty) {
+                                    retryEmpty = true
+                                    roundBuffer.clear()
+                                    continue
+                                }
                                 throw IllegalStateException(getString(R.string.local_empty_reply))
                             }
                             break
@@ -1701,7 +2215,7 @@ class MainActivity : AppCompatActivity() {
                                 nextUser != null -> historySize = messages.length() - nextUser
                                 includeTools -> {
                                     includeTools = false
-                                    historySize = minOf(24, messages.length())
+                                    historySize = effectiveHistory
                                 }
                                 else -> throw IllegalArgumentException(getString(R.string.local_prompt_too_long, e.message))
                             }
@@ -1735,10 +2249,9 @@ class MainActivity : AppCompatActivity() {
                         }
                         session.messages.put(JSONObject().put("role", "tool").put("content", result))
                         store.save()
-                        // новый пузырь для продолжения ответа
                         ui.post {
-                            assistantBuffer = StringBuilder()
-                            assistantView = addBubble("…", isUser = false)
+                            assistantView?.text = renderAnswer("<work_note>" +
+                                getString(R.string.tool_working) + toolName + "</work_note>")
                         }
                     }
                 }
@@ -1746,13 +2259,16 @@ class MainActivity : AppCompatActivity() {
                 if (!cancelled.get()) error = e.message ?: e.javaClass.simpleName
             }
             FileTools.endChanges()
+            val deliveries = FileTools.takeDeliveries()
             WebTools.endInternetAccess()
             ui.post {
                 busy = false
-                sendButton.text = getString(R.string.send)
+                setSendState(stopping = false)
                 val lastView = assistantView
                 assistantView = null
                 applyPluginTheme()
+                refreshQuickActions()
+                refreshSidePanels()
                 when {
                     cancelled.get() -> statusText.text = getString(R.string.stopped)
                     error != null -> {
@@ -1765,6 +2281,10 @@ class MainActivity : AppCompatActivity() {
                             v.tag = full
                             v.text = renderAnswer(MediaTools.mathToUnicode(full))
                             finalizeAssistantMedia(v)
+                            val last = session.messages.optJSONObject(session.messages.length() - 1)
+                            if (last != null && last.optString("role") == "assistant") {
+                                attachDeliveries(v, storeDeliveries(last, deliveries))
+                            }
                         }
                         store.save()
                         refreshModeUi()
@@ -1791,8 +2311,74 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun attachGameButton(answer: TextView, id: String) {
+        val action = chatAction(getString(R.string.game_open_project)) { startActivity(GameActivity.projectIntent(this, id)) }
+        val bubble = answer.parent as LinearLayout
+        bubble.addView(action, LinearLayout.LayoutParams(-2, -2))
+        bubble.addView(chatAction(getString(R.string.apk_build_action)) { buildGameApk(id) },
+            LinearLayout.LayoutParams(-2, -2))
+    }
+
+    private fun buildGameApk(id: String) {
+        if (!session.agentTools.containsAll(listOf("files", "terminal"))) {
+            Toast.makeText(this, R.string.apk_build_permissions, Toast.LENGTH_LONG).show()
+            return
+        }
+        runArtifactTask(R.string.apk_build_progress) {
+            val game = AndroidGameDev.open(applicationContext, id)
+            val apk = PhoneBuildTools.build(applicationContext, "games/$id", "$id.apk")
+            JSONObject().put("content", getString(R.string.apk_build_done, game.title))
+                .put("files", JSONArray(listOf(apk.absolutePath)))
+        }
+    }
+
+    private fun sendSavedGameApk(): Boolean {
+        if (pendingAttachments.isNotEmpty()) return false
+        val text = inputText.text.toString().trim()
+        val ask = Regex("""(?iu)^(?:собери|скомпилируй|build|compile)\b.*\bapk\b""")
+        val plain = Regex("""(?iu)^(?:собери\s+(?:мне\s+)?apk|build\s+(?:an?\s+)?apk)(?:\s+(?:для\s+игры|for\s+(?:the\s+)?game))?[.!\s]*$""")
+        if (!ask.containsMatchIn(text) || !plain.matches(text)) return false
+        val game = (session.messages.length() - 1 downTo 0).asSequence()
+            .mapNotNull { session.messages.optJSONObject(it) }
+            .firstOrNull { it.optString("kind") == "android_game" } ?: return false
+        if (!session.agentTools.containsAll(listOf("files", "terminal"))) {
+            Toast.makeText(this, R.string.apk_build_permissions, Toast.LENGTH_LONG).show()
+            return true
+        }
+        session.messages.put(JSONObject().put("role", "user").put("content", text))
+        store.save()
+        addBubble(text, true)
+        inputText.text.clear()
+        buildGameApk(game.optString("gameId", AndroidGameDev.LEGACY_ID))
+        return true
+    }
+
+    private fun sendGameStarter(): Boolean {
+        if (pendingAttachments.isNotEmpty() || "plugins" !in session.agentTools ||
+            !PluginTools.isEnabled(AndroidGameDev.NAME)) return false
+        val text = inputText.text.toString().trim()
+        val request = Regex("""(?isu)^(?:(?:пожалуйста|please),?\s*)?(?:создай|сделай|сгенерируй|разработай|create|make|build)\s+.{0,120}(?:игр[уы]|\bgame\b)""")
+        if (!request.containsMatchIn(text)) return false
+        val project = runCatching { AndroidGameDev.create(this, AndroidGameDev.argumentsFrom(text)) }
+            .getOrElse {
+                android.widget.Toast.makeText(this, it.localizedMessage, android.widget.Toast.LENGTH_LONG).show()
+                return true
+            }
+        val result = AndroidGameDev.result(this, project)
+        session.messages.put(JSONObject().put("role", "user").put("content", text))
+            .put(JSONObject().put("role", "assistant").put("content", result).put("kind", "android_game")
+                .put("gameId", project.id))
+        if (session.title == "Новый чат") session.title = text.take(38)
+        store.save()
+        addBubble(text, true)
+        attachGameButton(addBubble(result, false), project.id)
+        inputText.text.clear()
+        refreshSidePanels()
+        return true
+    }
+
     private fun sendMessage() {
-        if (busy || sendExactFraction()) return
+        if (busy || sendSavedGameApk() || sendExactFraction() || sendGameStarter()) return
         if (localMode) {
             sendLocalMessage()
             return
@@ -1834,7 +2420,7 @@ class MainActivity : AppCompatActivity() {
 
         busy = true
         cancelled.set(false)
-        sendButton.text = getString(R.string.stop)
+        setSendState(stopping = true)
         assistantBuffer = StringBuilder()
         assistantView = addBubble(getString(R.string.thinking), isUser = false)
         statusText.text = getString(R.string.thinking)
@@ -1856,9 +2442,8 @@ class MainActivity : AppCompatActivity() {
                     JSONObject().put("role", "system").put(
                         "content",
                         if (studyRequest) StudyTools.instructions
-                        else if (imagePaths.isEmpty()) LocalModels.AGENT_PERSONA + "\n\n" +
-                            LocalModels.AGENT_CAPABILITIES + PluginTools.systemPromptAdditions()
-                        else LocalModels.IMAGE_ASSISTANT
+                        else (if (imagePaths.isEmpty()) "You are Dimobox. Reply in the user’s language." else LocalModels.IMAGE_ASSISTANT) +
+                            "\n\n" + OllamaApi.agentInstructions() + PluginTools.systemPromptAdditions()
                     )
                 )
                 for (m in history) {
@@ -1873,7 +2458,7 @@ class MainActivity : AppCompatActivity() {
                     requestMessages.optJSONObject(requestMessages.length() - 1)?.optJSONArray("images")?.length() != imagePaths.size) {
                     throw IllegalArgumentException(getString(R.string.vision_read_failed))
                 }
-                OllamaApi.chatWithTools(base, model, requestMessages, imagePaths.isEmpty() && !studyRequest, cancelled,
+                OllamaApi.chatWithTools(base, model, requestMessages, !studyRequest, cancelled,
                     onDelta = { delta ->
                         assistantBuffer.append(delta)
                         if (!studyRequest) ui.post {
@@ -1894,13 +2479,16 @@ class MainActivity : AppCompatActivity() {
                 if (!cancelled.get()) error = e.message ?: e.javaClass.simpleName
             }
             val answer = assistantBuffer.toString() + activitySummary(toolTrace, FileTools.endChanges())
+            val deliveries = FileTools.takeDeliveries()
             WebTools.endInternetAccess()
             ui.post {
                 busy = false
-                sendButton.text = getString(R.string.send)
+                setSendState(stopping = false)
                 val lastView = assistantView
                 assistantView = null
                 applyPluginTheme()
+                refreshQuickActions()
+                refreshSidePanels()
                 when {
                     cancelled.get() -> statusText.text = getString(R.string.stopped)
                     error != null -> {
@@ -1913,7 +2501,9 @@ class MainActivity : AppCompatActivity() {
                             v.text = renderAnswer(MediaTools.mathToUnicode(answer))
                             finalizeAssistantMedia(v)
                         }
-                        session.messages.put(JSONObject().put("role", "assistant").put("content", answer))
+                        val message = storeDeliveries(JSONObject().put("role", "assistant").put("content", answer), deliveries)
+                        session.messages.put(message)
+                        lastView?.let { attachDeliveries(it, message) }
                         store.save()
                         statusText.text = getString(R.string.empty_chat)
                     }

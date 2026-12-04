@@ -16,7 +16,7 @@
     <string name="copied">Copied</string>
     <string name="server_saved">Address saved. Refreshing the model list…</string>
     <string name="server_help">Enter the IP of the computer running Ollama. Phone and PC must be on the same Wi‑Fi network. On the PC you may need to start Ollama with OLLAMA_HOST=0.0.0.0.</string>
-    <string name="empty_chat">Write the first message — a local model from your PC will answer.</string>
+    <string name="empty_chat"></string>
     <string name="sessions">Chats</string>
     <string name="new_chat">New chat</string>
     <string name="attach">Attach</string>
@@ -151,7 +151,49 @@ Version %1$s · Source code: github.com/Dimobox-official/dimobox-ollama</string>
     <string name="app_info">App info</string>
     <string name="terminal_running">Running in Termux. Output appears when the command finishes.</string>
     <string name="terminal_interactive">Open the Termux window to see progress and answer package manager prompts. The result will appear here.</string>
-    <string name="games_button">Games: Neon Track</string>
+    <string name="games_button">Games</string>
+    <string name="game_library">My games</string>
+    <string name="chat_welcome">What are we working on?</string>
+    <string name="chat_appearance">Chat appearance</string>
+    <string name="chat_standard_theme">Standard dark</string>
+    <string name="theme_edit">Edit elements</string>
+    <string name="theme_custom">My theme</string>
+    <string name="theme_media_pick">Choose file…</string>
+    <string name="theme_element_color">Color (#RRGGBB)</string>
+    <string-array name="theme_slots">
+        <item>Chat background</item><item>Top bar</item><item>Composer</item><item>Chat history</item>
+        <item>Workspace</item><item>User messages</item><item>Answers</item><item>Chat text</item>
+        <item>Send</item><item>Attach</item><item>Internet</item><item>Microphone</item>
+        <item>Actions</item><item>Settings</item><item>New chat</item><item>Chat list</item>
+    </string-array>
+    <string name="project_folder">Choose project folder</string>
+    <string name="project_folder_ready">Project folder connected</string>
+    <string name="agent_keyboard">Dimobox Keyboard</string>
+    <string name="agent_keyboard_switch">Switch keyboard</string>
+    <string name="agent_keyboard_help">Enable Dimobox Keyboard in Android settings and select it while editing. With Gboard selected, the agent can tap its visible keys.</string>
+    <string name="file_save_as">Save as…</string>
+    <string name="file_action_error">Could not complete the action: %1$s</string>
+    <string name="apk_build_action">Build APK</string>
+    <string name="apk_build_progress">Termux is building and signing the APK…</string>
+    <string name="apk_build_done">The APK for “%1$s” is ready.</string>
+    <string name="apk_build_permissions">Allow Files and Terminal in the chat’s agent permissions.</string>
+    <string name="github_release_action">GitHub release</string>
+    <string name="github_release_confirm">File: %1$s\nRepository: %2$s\nRelease tag: %3$s</string>
+    <string name="github_release_publish">Publish</string>
+    <string name="github_release_progress">Publishing the release with GitHub CLI…</string>
+    <string name="github_release_done">Release published: %1$s</string>
+    <string name="github_release_permissions">Enable Internet and allow Files and Terminal in this chat.</string>
+    <string name="termux_connect">Connect</string>
+    <string name="termux_connection_help">Open Termux, paste the copied command, and run it. Return here and select Connect.</string>
+    <string name="game_new">New mini-game</string>
+    <string name="game_legacy_title">Neon Track</string>
+    <string name="game_name">Game name</string>
+    <string name="game_mode">Genre</string>
+    <string name="game_theme">Theme</string>
+    <string name="game_create">Create</string>
+    <string name="game_open_project">Launch game</string>
+    <string name="game_created">Mini-game “%1$s” is ready. Source %2$s. Open it to play or export the project to build an APK.</string>
+    <string name="game_source_too_large">The game source is over 2 MB.</string>
     <string name="quick_actions">Actions</string>
     <string name="quick_action_permissions">Action permissions</string>
     <string name="quick_actions_denied">Quick actions are blocked.</string>
@@ -174,4 +216,8 @@ Version %1$s · Source code: github.com/Dimobox-official/dimobox-ollama</string>
     <string name="allow_files">Read and write files</string>
     <string name="allow_terminal">Terminal and commands</string>
     <string name="allow_media">Drawings and media</string>
+    <string name="workspace_panel">Workspace</string>
+    <string name="review_quick_action">Add button “%1$s”</string>
+    <string name="game_export_project">Export APK project</string>
+    <string name="fast_local">Fast mode for local models</string>
 </resources>

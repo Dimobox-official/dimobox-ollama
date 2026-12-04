@@ -1,0 +1,290 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dimobox Game</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; height: 100dvh; overflow: hidden; background: #101528; color: #fff; font: 16px system-ui, sans-serif }
+canvas { display: block; width: 100%; height: 100%; touch-action: none }
+header { position: absolute; inset: 14px 14px auto; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none }
+header strong, header span { background: #181827ed; border: 1px solid #ffffff24; border-radius: 12px; padding: 9px 13px }
+header span { white-space: nowrap }
+aside { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; background: #10132180 }
+.card { max-width: 420px; padding: clamp(20px, 6vw, 40px); border-radius: 24px; background: #181827f5; border: 1px solid #ffffff29 }
+h1 { margin: 0; font-size: clamp(27px, 7vw, 48px); line-height: 1.1; overflow-wrap: anywhere }
+p { line-height: 1.5; color: #e4e6f4; margin: 14px auto 22px }
+button { min-height: 48px; min-width: 48px; border: 1px solid #ffffff24; border-radius: 14px; padding: 8px 14px; background: #212139; color: white; font: 700 18px system-ui, sans-serif; touch-action: manipulation }
+#play { background: var(--accent, #ffa354); color: #121323; border-color: transparent; padding-inline: 32px }
+nav { position: absolute; inset: auto 10px max(10px, env(safe-area-inset-bottom)) 10px; display: flex; justify-content: center; gap: 6px }
+[hidden] { display: none !important }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-hidden="true"></canvas>
+<header><strong id="name"></strong><span id="score"></span></header>
+<nav id="controls" hidden>
+<button id="left">←</button><button id="up">↑</button><button id="down">↓</button><button id="right">→</button>
+</nav>
+<aside id="menu"><div class="card"><h1 id="heading"></h1><p id="hint"></p><button id="play"></button></div></aside>
+<script>
+"use strict";
+const game = __DIMOBOX_GAME_CONFIG__;
+const palettes = {
+  neon: ["#15122f","#23204c","#2d275c","#6558b7","#ffb65c","#7ef5df"],
+  space: ["#0b1429","#172e48","#203956","#577cbd","#fff17d","#94e5ff"],
+  forest: ["#112e29","#285747","#305f4b","#65864a","#ffe199","#82efd0"],
+  desert: ["#402324","#754c3b","#87593d","#be7a4d","#fdd38a","#80f1e2"],
+  ice: ["#0e293d","#305571","#396984","#8bbdce","#fded9e","#a9fbff"],
+  ocean: ["#081e3a","#143258","#1c416b","#366e9b","#ffd38e","#6cfae7"],
+  candy: ["#3c254c","#6b3f70","#794e82","#b96194","#ffc273","#9cfdea"],
+  castle: ["#222638","#383e50","#474d62","#777c8c","#ffd37f","#9cec94"]
+};
+const [sky, tile, alternate, wall, accent, pilot] = palettes[game.theme] || palettes.neon;
+const copy = game.language === "ru" ? {
+  race: "Меняй полосу и объезжай препятствия. Чем дальше, тем быстрее трасса.",
+  maze: "Найди выход из лабиринта. Золотой куб отмечает финиш.",
+  collect: "Собери все золотые кубы, обходя стены.",
+  survive: "Продержись 30 секунд. Уходи с подсвеченных клеток до падения кубов.",
+  play: "Играть", retry: "Ещё раз", win: "Уровень пройден", lose: "Попробуй ещё раз",
+  exit: "Найди выход", moves: "Ходы", metres: "м", seconds: "с", left: "Влево",
+  right: "Вправо", up: "Вверх", down: "Вниз"
+} : {
+  race: "Change lanes and avoid blocks. The track gets faster as you go.",
+  maze: "Find the way out. The gold cube marks the exit.",
+  collect: "Pick up every gold cube and walk around the walls.",
+  survive: "Last for 30 seconds. Leave marked tiles before the blocks land.",
+  play: "Play", retry: "Play again", win: "Level complete", lose: "Try again",
+  exit: "Find the exit", moves: "Moves", metres: "m", seconds: "s", left: "Left",
+  right: "Right", up: "Up", down: "Down"
+};
+document.documentElement.lang = game.language;
+document.documentElement.style.setProperty("--accent", accent);
+document.title = game.title;
+const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id, node]));
+const ctx = ui.scene.getContext("2d", {alpha: false});
+const racing = game.mode === "race";
+const arena = game.mode === "survive";
+const maze = [
+  ".......", ".###.#.", "...#.#.", "##.#...", "...###.", ".#.....", "...##.."
+];
+const garden = [
+  ".......", "..#...*", "*.#.#..", "....#..", ".##...*", "....#..", "*......"
+];
+const empty = Array(7).fill(".......");
+const map = arena ? empty : game.mode === "maze" ? maze : garden;
+const size = map.length;
+const exit = {x: 6, z: 6};
+let width, height, unit, running = false, previous = 0, lastScore = "";
+let player, moves, loot, startLoot, clock, spawn, danger, distance, nextBlock, blocks, lane, car;
+
+function resize() {
+  const scale = Math.min(window.devicePixelRatio || 1, 2);
+  width = ui.scene.clientWidth;
+  height = ui.scene.clientHeight;
+  unit = Math.min(width / 15.4, height / 10.1);
+  ui.scene.width = width * scale;
+  ui.scene.height = height * scale;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  draw();
+}
+
+function reset() {
+  player = arena ? {x: 3, z: 3} : {x: 0, z: 0};
+  moves = 0;
+  loot = new Set();
+  map.forEach((row, z) => [...row].forEach((value, x) => {
+    if (value === "*") loot.add(z * size + x);
+  }));
+  startLoot = loot.size;
+  danger = [];
+  clock = 0;
+  spawn = 0.85;
+  distance = 0;
+  nextBlock = 10;
+  blocks = [];
+  lane = 0;
+  car = 0;
+  score();
+}
+
+function score() {
+  const value = racing ? Math.floor(distance) + " " + copy.metres
+    : arena ? Math.max(0, Math.ceil(30 - clock)) + " " + copy.seconds
+    : game.mode === "maze" ? copy.moves + " " + moves : (startLoot - loot.size) + " / " + startLoot;
+  if (value !== lastScore) ui.score.textContent = lastScore = value;
+}
+
+function end(won) {
+  running = false;
+  ui.heading.textContent = won ? copy.win : copy.lose;
+  ui.hint.textContent = lastScore;
+  ui.play.textContent = copy.retry;
+  ui.controls.hidden = true;
+  ui.menu.hidden = false;
+}
+
+function move(dx, dz) {
+  if (!running) return;
+  if (racing) {
+    lane = Math.max(-1, Math.min(1, lane + dx));
+    return;
+  }
+  const x = player.x + dx;
+  const z = player.z + dz;
+  if (map[z]?.[x] == null || map[z][x] === "#") return;
+  player = {x, z};
+  moves++;
+  loot.delete(z * size + x);
+  score();
+  draw();
+  if (game.mode === "maze" && x === exit.x && z === exit.z) end(true);
+  if (game.mode === "collect" && loot.size === 0) end(true);
+}
+
+function step(dt) {
+  clock += dt;
+  if (racing) {
+    distance += (13 + Math.min(distance / 35, 18)) * dt;
+    car += (lane - car) * Math.min(1, dt * 13);
+    if (distance >= nextBlock) {
+      blocks.push({lane: Math.floor(Math.random() * 3) - 1, at: distance + 53});
+      nextBlock += 10 + Math.random() * 5;
+    }
+    blocks = blocks.filter(block => block.at - distance > 2.4);
+    if (blocks.some(block => block.at - distance < 5 && Math.abs(block.lane - car) < .44)) end(false);
+  } else if (arena) {
+    if (clock >= spawn) {
+      danger.push({x: player.x, z: player.z, at: clock + .72});
+      spawn = clock + Math.max(.73, 1.25 - clock / 70);
+    }
+    for (const mark of danger) {
+      if (clock >= mark.at && mark.x === player.x && mark.z === player.z) {
+        end(false);
+        break;
+      }
+    }
+    danger = danger.filter(mark => clock < mark.at);
+    if (running && clock >= 30) end(true);
+  }
+  score();
+}
+
+function poly(points, color, project) {
+  ctx.beginPath();
+  points.forEach((point, index) => {
+    const [x, y] = project(...point);
+    if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function cube(x, z, s, h, color, project) {
+  const r = x + s, b = z + s;
+  if (project === raceProject) {
+    poly([[x,0,z],[x,0,b],[x,h,b],[x,h,z]], tile, project);
+  }
+  poly([[r,0,z],[r,0,b],[r,h,b],[r,h,z]], tile, project);
+  poly([[x,0,z],[r,0,z],[r,h,z],[x,h,z]], wall, project);
+  if (project !== raceProject) {
+    poly([[x,0,b],[r,0,b],[r,h,b],[x,h,b]], wall, project);
+  }
+  poly([[x,h,z],[r,h,z],[r,h,b],[x,h,b]], color, project);
+}
+
+function raceProject(x, y, z) {
+  const scale = Math.min(width, height) * .81 / z;
+  return [width / 2 + x * scale, height * .37 + (2.65 - y) * scale];
+}
+
+function iso(x, y, z) {
+  return [width / 2 + (x - z) * unit, height * .44 + (x + z - size) * unit * .50 - y * unit];
+}
+
+function drawTrack() {
+  poly([[-3.4,0,2.4],[3.4,0,2.4],[3.4,0,72],[-3.4,0,72]], tile, raceProject);
+  for (const x of [-3.35, -1.08, 1.08, 3.27]) {
+    const edge = Math.abs(x) > 3;
+    for (let z = 2.45; z < 64; z += edge ? 64 : 5) {
+      const start = edge ? z : Math.max(2.4, z - distance % 5);
+      const far = edge ? 73 : z + 2.5 - distance % 5;
+      if (far <= start) continue;
+      poly([[x,0,start],[x+.08,0,start],[x+.08,0,far],[x,0,far]], edge ? accent : wall, raceProject);
+    }
+  }
+  for (const block of [...blocks].reverse()) cube(block.lane * 2.2 - .53, block.at - distance, 1.06, 1.18, accent, raceProject);
+  cube(car * 2.2 - .48, 3.6, .96, .65, pilot, raceProject);
+}
+
+function drawBoard() {
+  for (let z = 0; z < size; z++) for (let x = 0; x < size; x++) {
+    const color = danger.some(mark => mark.x === x && mark.z === z) ? accent : (x + z) % 2 ? tile : alternate;
+    poly([[x,0,z],[x+.98,0,z],[x+.98,0,z+.98],[x,0,z+.98]], color, iso);
+  }
+  for (let diagonal = 0; diagonal <= (size - 1) * 2; diagonal++) {
+    for (let x = 0; x < size; x++) {
+      const z = diagonal - x;
+      if (z < 0 || z >= size) continue;
+      if (map[z][x] === "#") cube(x+.04, z+.04, .9, .88, wall, iso);
+      if (loot.has(z * size + x) || (game.mode === "maze" && x === exit.x && z === exit.z)) {
+        cube(x+.27, z+.27, .45, .57, accent, iso);
+      }
+      if (x === player.x && z === player.z) cube(x+.19, z+.19, .62, .78, pilot, iso);
+    }
+  }
+}
+
+function draw() {
+  if (!width || !height) return;
+  const gradient = ctx.createLinearGradient(0, 0, 0, height);
+  gradient.addColorStop(0, sky);
+  gradient.addColorStop(1, alternate);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, width, height);
+  if (racing) drawTrack(); else drawBoard();
+}
+
+function frame(now) {
+  if (!running) return;
+  step(Math.min(.05, (now - previous) / 1000));
+  previous = now;
+  draw();
+  if (running) requestAnimationFrame(frame);
+}
+
+const commands = {left: [-1,0], up: [0,-1], down: [0,1], right: [1,0]};
+for (const [direction, delta] of Object.entries(commands)) {
+  ui[direction].setAttribute("aria-label", copy[direction]);
+  ui[direction].addEventListener("click", () => move(...delta));
+}
+ui.up.hidden = ui.down.hidden = racing;
+const keys = {ArrowLeft:"left", ArrowRight:"right", ArrowUp:"up", ArrowDown:"down", a:"left", d:"right", w:"up", s:"down"};
+window.addEventListener("keydown", event => {
+  const direction = keys[event.key];
+  if (!direction || !running) return;
+  event.preventDefault();
+  move(...commands[direction]);
+});
+ui.play.addEventListener("click", () => {
+  reset();
+  running = true;
+  ui.menu.hidden = true;
+  ui.controls.hidden = false;
+  draw();
+  if (racing || arena) {
+    previous = performance.now();
+    requestAnimationFrame(frame);
+  }
+});
+ui.name.textContent = ui.heading.textContent = game.title;
+ui.hint.textContent = copy[game.mode];
+ui.play.textContent = copy.play;
+reset();
+resize();
+window.addEventListener("resize", resize);
+</script>
+</body>
+</html>

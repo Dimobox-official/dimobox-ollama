@@ -16,7 +16,40 @@
     <string name="copied">Скопировано</string>
     <string name="server_saved">Адрес сохранён. Обновляю список моделей…</string>
     <string name="server_help">Укажите IP компьютера, где запущена Ollama. Телефон и ПК должны быть в одной сети Wi‑Fi. На ПК может понадобиться запуск Ollama с OLLAMA_HOST=0.0.0.0.</string>
-    <string name="empty_chat">Напишите первое сообщение — ответит локальная модель с вашего ПК.</string>
+    <string name="empty_chat"></string>
+    <string name="chat_brand" translatable="false">Dimobox</string>
+    <string name="chat_welcome">Чем займёмся?</string>
+    <string name="chat_appearance">Оформление чата</string>
+    <string name="chat_standard_theme">Стандартное тёмное</string>
+    <string name="theme_edit">Изменить элементы</string>
+    <string name="theme_custom">Моё оформление</string>
+    <string name="theme_media_pick">Выбрать файл…</string>
+    <string name="theme_element_color">Цвет (#RRGGBB)</string>
+    <string-array name="theme_slots">
+        <item>Фон чата</item><item>Верхняя панель</item><item>Поле ввода</item><item>История чатов</item>
+        <item>Рабочая область</item><item>Сообщения пользователя</item><item>Ответы</item><item>Текст чата</item>
+        <item>Отправить</item><item>Прикрепить</item><item>Интернет</item><item>Микрофон</item>
+        <item>Действия</item><item>Настройки</item><item>Новый чат</item><item>Список чатов</item>
+    </string-array>
+    <string name="project_folder">Выбрать папку проекта</string>
+    <string name="project_folder_ready">Папка проекта подключена</string>
+    <string name="agent_keyboard">Клавиатура Dimobox</string>
+    <string name="agent_keyboard_switch">Сменить клавиатуру</string>
+    <string name="agent_keyboard_help">Включите клавиатуру Dimobox в системном списке. Во время ввода её можно выбрать через значок клавиатуры. Пока выбран Gboard, агент может нажимать его клавиши на экране.</string>
+    <string name="file_save_as">Сохранить как…</string>
+    <string name="file_action_error">Не удалось выполнить: %1$s</string>
+    <string name="apk_build_action">Собрать APK</string>
+    <string name="apk_build_progress">Termux собирает и подписывает APK…</string>
+    <string name="apk_build_done">APK игры «%1$s» готов.</string>
+    <string name="apk_build_permissions">Разрешите «Файлы» и «Терминал» в доступе агента.</string>
+    <string name="github_release_action">Релиз на GitHub</string>
+    <string name="github_release_confirm">Файл: %1$s\nРепозиторий: %2$s\nТег релиза: %3$s</string>
+    <string name="github_release_publish">Опубликовать</string>
+    <string name="github_release_progress">Публикация релиза через GitHub CLI…</string>
+    <string name="github_release_done">Релиз опубликован: %1$s</string>
+    <string name="github_release_permissions">Включите интернет и доступ к файлам и терминалу в этом чате.</string>
+    <string name="termux_connect">Подключить</string>
+    <string name="termux_connection_help">Откройте Termux, вставьте скопированную команду и выполните её. Затем вернитесь и нажмите «Подключить».</string>
     <string name="sessions">Чаты</string>
     <string name="new_chat">Новый чат</string>
     <string name="attach">Прикрепить</string>
@@ -150,7 +183,17 @@
     <string name="app_info">О приложении</string>
     <string name="terminal_running">Выполняется в Termux. Вывод появится после завершения.</string>
     <string name="terminal_interactive">Откройте окно Termux для просмотра обновления и ответа на вопросы менеджера пакетов. Итог появится здесь.</string>
-    <string name="games_button">Игры: Неоновая трасса</string>
+    <string name="games_button">Игры</string>
+    <string name="game_library">Мои игры</string>
+    <string name="game_new">Новая мини-игра</string>
+    <string name="game_legacy_title">Неоновая трасса</string>
+    <string name="game_name">Название игры</string>
+    <string name="game_mode">Жанр</string>
+    <string name="game_theme">Тема</string>
+    <string name="game_create">Создать</string>
+    <string name="game_open_project">Запустить игру</string>
+    <string name="game_created">Мини-игра «%1$s» готова. Исходник %2$s. Открой игру, чтобы сыграть или экспортировать проект для сборки APK.</string>
+    <string name="game_source_too_large">Исходник игры больше 2 МБ.</string>
     <string name="quick_actions">Действия</string>
     <string name="quick_action_permissions">Разрешения действий</string>
     <string name="quick_actions_denied">Быстрые действия запрещены.</string>
@@ -173,4 +216,8 @@
     <string name="allow_files">Чтение и запись файлов</string>
     <string name="allow_terminal">Терминал и команды</string>
     <string name="allow_media">Чертежи и медиа</string>
+    <string name="workspace_panel">Рабочая область</string>
+    <string name="review_quick_action">Добавить кнопку «%1$s»</string>
+    <string name="game_export_project">Экспорт проекта для APK</string>
+    <string name="fast_local">Быстрый режим локальной модели</string>
 </resources>

@@ -16,8 +16,59 @@ object FileTools {
     }
 
     private val changes = ThreadLocal<MutableList<String>>()
-    fun beginChanges() { changes.set(mutableListOf()) }
+    data class Deliveries(val files: List<String>, val release: PhoneBuildTools.Release?)
+    private val files = ThreadLocal<LinkedHashSet<String>>()
+    private val release = ThreadLocal<PhoneBuildTools.Release>()
+    fun beginChanges() {
+        changes.set(mutableListOf())
+        files.set(linkedSetOf())
+        release.remove()
+    }
     fun endChanges(): List<String> = changes.get().orEmpty().toList().also { changes.remove() }
+
+    fun takeDeliveries(): Deliveries = Deliveries(files.get().orEmpty().takeLastFiles(), release.get()).also {
+        files.remove()
+        release.remove()
+    }
+
+    private fun Set<String>.takeLastFiles() = toList().takeLast(8)
+
+    private fun deliver(file: File) { files.get()?.add(file.absolutePath) }
+
+    private fun inside(file: File, root: File) =
+        file == root || file.path.startsWith(root.path + File.separator)
+
+    fun project(path: String): File {
+        val root = checkNotNull(workspace).canonicalFile
+        val file = (if (File(path).isAbsolute) File(path) else File(root, path)).canonicalFile
+        require(file != root && inside(file, root) && file.isDirectory) { "Project folder not found in the workspace." }
+        return file
+    }
+
+    fun artifact(path: String): File {
+        require(path.isNotBlank())
+        val ctx = checkNotNull(appContext)
+        val root = checkNotNull(workspace)
+        val file = (if (File(path).isAbsolute) File(path) else File(root, path)).canonicalFile
+        val allowed = listOfNotNull(root, File(ctx.filesDir, "attachments"),
+            ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS),
+            ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES))
+        require(file.isFile && allowed.any { inside(file, it.canonicalFile) }) { "File not available in the workspace." }
+        return file
+    }
+
+    fun buildApk(args: JSONObject): String {
+        val file = PhoneBuildTools.build(checkNotNull(appContext), args.optString("path"), args.optString("filename"))
+        deliver(file)
+        return "Signed APK built successfully and attached to the chat: ${file.absolutePath}"
+    }
+
+    fun prepareRelease(args: JSONObject): String {
+        val proposal = PhoneBuildTools.release(args)
+        release.set(proposal)
+        deliver(artifact(proposal.path))
+        return "Release prepared for ${proposal.repo} at ${proposal.tag}. The user can confirm publication in chat."
+    }
 
     private fun record(path: String, before: List<String>, after: List<String>) {
         val log = changes.get() ?: return
@@ -54,14 +105,14 @@ object FileTools {
             val root = PluginTools.pluginsDir(ctx)
             val sub = clean.removePrefix("plugins").removePrefix("/")
             val target = File(root, sub).canonicalFile
-            if (!target.path.startsWith(root.canonicalPath)) {
+            if (!inside(target, root.canonicalFile)) {
                 throw RuntimeException("Путь вне папки плагинов запрещён")
             }
             return target
         }
         val root = workspace ?: throw RuntimeException("Рабочая папка не инициализирована")
         val target = File(root, clean).canonicalFile
-        if (!target.path.startsWith(root.canonicalPath)) {
+        if (!inside(target, root.canonicalFile)) {
             throw RuntimeException("Путь вне рабочей папки запрещён")
         }
         return target
@@ -75,6 +126,20 @@ object FileTools {
         "fs_delete" -> delete(args.optString("path"))
         "fs_move" -> move(args.optString("from"), args.optString("to"))
         "fs_export" -> export(args.optString("path"))
+        "fs_attach" -> {
+            val file = artifact(args.optString("path"))
+            deliver(file)
+            "Attached to the chat: ${file.absolutePath}"
+        }
+        "fs_project_list" -> ProjectFolder.list(checkNotNull(appContext), args.optString("path"))
+        "fs_project_read" -> ProjectFolder.read(checkNotNull(appContext), args.optString("path"))
+        "fs_project_save" -> {
+            val source = artifact(args.optString("source"))
+            val destination = args.optString("destination").ifBlank { source.name }
+            val result = ProjectFolder.save(checkNotNull(appContext), source, destination)
+            deliver(source)
+            result
+        }
         else -> "Неизвестный инструмент: $name"
     }
 
@@ -115,6 +180,7 @@ object FileTools {
         dir.mkdirs()
         val target = File(dir, file.name)
         file.copyTo(target, overwrite = true)
+        deliver(target)
         return "Экспортировано: ${target.absolutePath} (${target.length() / 1024} КБ). Файл виден в любом файловом менеджере."
     }
 
@@ -174,6 +240,7 @@ object FileTools {
             backup = " Прежняя версия сохранена в ${file.name}.bak."
         }
         file.writeText(content)
+        if (!path.trim().removePrefix("/").startsWith("plugins/")) deliver(file)
         if (changes.get() != null) record(path, before, file.readLines())
         if (path.trim().removePrefix("/").startsWith("plugins/") && file.extension == "json") {
             val problem = PluginTools.validate(file)

@@ -18,6 +18,8 @@ class QuickActionUi(private val activity: MainActivity) {
     private fun text(key: String, ru: String, en: String): String =
         PluginTools.translate(key, if (activity.resources.configuration.locales[0].language == "ru") ru else en)
 
+    var onChanged: (() -> Unit)? = null
+
     private var staged: File? = null
     private var staging = false
     private val savePicker = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -72,7 +74,7 @@ class QuickActionUi(private val activity: MainActivity) {
             if (shortcut == null) false
             else {
                 AlertDialog.Builder(activity).setMessage("Удалить кнопку «${shortcut.title}»?")
-                    .setPositiveButton("Удалить") { _, _ -> QuickActions.remove(activity, shortcut.id); show() }
+                    .setPositiveButton("Удалить") { _, _ -> QuickActions.remove(activity, shortcut.id); onChanged?.invoke(); show() }
                     .setNegativeButton(android.R.string.cancel, null).show()
                 true
             }
@@ -106,21 +108,21 @@ class QuickActionUi(private val activity: MainActivity) {
         if (shortcut.operation != QuickActions.OPEN) append("\n\nИмя файла: ").append(shortcut.filename)
     }
 
-    private fun approve(shortcut: QuickActions.Shortcut) {
+    fun approve(shortcut: QuickActions.Shortcut) {
         AlertDialog.Builder(activity).setTitle(shortcut.title).setMessage(details(shortcut))
             .setPositiveButton(text("add_action", "Добавить", "Add")) { _, _ -> add(shortcut) }
-            .setNegativeButton(text("reject_action", "Отклонить", "Reject")) { _, _ -> QuickActions.dismiss(activity, shortcut.id) }
+            .setNegativeButton(text("reject_action", "Отклонить", "Reject")) { _, _ -> QuickActions.dismiss(activity, shortcut.id); onChanged?.invoke() }
             .show()
     }
 
-    private fun showShortcut(shortcut: QuickActions.Shortcut) {
+    fun showShortcut(shortcut: QuickActions.Shortcut) {
         if (QuickActions.access(activity) == 1) {
             run(shortcut)
             return
         }
         AlertDialog.Builder(activity).setTitle(shortcut.title).setMessage(details(shortcut))
             .setPositiveButton(actionName(shortcut.operation)) { _, _ -> runIfAllowed(shortcut) }
-            .setNeutralButton(text("delete_action", "Удалить кнопку", "Delete button")) { _, _ -> QuickActions.remove(activity, shortcut.id); show() }
+            .setNeutralButton(text("delete_action", "Удалить кнопку", "Delete button")) { _, _ -> QuickActions.remove(activity, shortcut.id); onChanged?.invoke(); show() }
             .setNegativeButton(android.R.string.cancel, null).show()
     }
 
@@ -164,12 +166,12 @@ class QuickActionUi(private val activity: MainActivity) {
                     .put("operation", operation).put("value", value.text.toString().trim())
                     .put("filename", filename?.text?.toString().orEmpty()))
                 QuickActions.add(activity, shortcut)
-            }.onSuccess { dialog.dismiss(); show() }.onFailure { toastError(it) }
+            }.onSuccess { dialog.dismiss(); onChanged?.invoke(); show() }.onFailure { toastError(it) }
         }
     }
 
     private fun add(shortcut: QuickActions.Shortcut) {
-        runCatching { QuickActions.add(activity, shortcut) }.onSuccess { show() }.onFailure { toastError(it) }
+        runCatching { QuickActions.add(activity, shortcut) }.onSuccess { onChanged?.invoke(); show() }.onFailure { toastError(it) }
     }
 
     private fun run(shortcut: QuickActions.Shortcut) {

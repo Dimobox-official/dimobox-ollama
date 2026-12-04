@@ -88,10 +88,11 @@ Java_com_dimobox_ollama_LlamaBridge_nativeGenerate(JNIEnv * env, jobject, jlong 
 
     int capacity = (int) text.size() + 16;
     std::vector<llama_token> tokens(capacity);
-    int n = llama_tokenize(h->vocab, text.c_str(), (int32_t) text.size(), tokens.data(), capacity, false, true);
+    // Let the GGUF metadata supply the model's special prompt tokens, as the vision path does.
+    int n = llama_tokenize(h->vocab, text.c_str(), (int32_t) text.size(), tokens.data(), capacity, true, true);
     if (n < 0) {
         tokens.resize(-n);
-        n = llama_tokenize(h->vocab, text.c_str(), (int32_t) text.size(), tokens.data(), -n, false, true);
+        n = llama_tokenize(h->vocab, text.c_str(), (int32_t) text.size(), tokens.data(), -n, true, true);
         if (n < 0) return JNI_FALSE;
     }
     tokens.resize(n);

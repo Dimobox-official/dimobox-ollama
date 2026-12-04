@@ -1,5 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/dimobox_base">
+
+    <ImageView android:id="@+id/themeBackgroundImage" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:scaleType="centerCrop" android:visibility="gone"
+        android:importantForAccessibility="no" />
+    <VideoView android:id="@+id/themeBackgroundVideo" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:layout_gravity="center" android:visibility="gone"
+        android:importantForAccessibility="no" />
+    <View android:id="@+id/themeBackgroundShade" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:background="#A0000000" android:visibility="gone" />
+
+<LinearLayout
     android:id="@+id/chatRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -7,147 +21,252 @@
     android:background="@color/dimobox_base">
 
     <LinearLayout
-        android:id="@+id/chatToolbar"
+        android:id="@+id/chatColumns"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:background="@color/dimobox_surface"
-        android:padding="8dp">
-
-        <ImageButton
-            android:id="@+id/sessionsButton"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@android:drawable/ic_menu_agenda"
-            android:contentDescription="@string/sessions" />
-
-        <ImageButton
-            android:id="@+id/newChatButton"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@android:drawable/ic_menu_add"
-            android:contentDescription="@string/new_chat" />
-
-        <Spinner
-            android:id="@+id/modelSpinner"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1" />
-
-        <ImageButton
-            android:id="@+id/settingsButton"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@android:drawable/ic_menu_preferences"
-            android:contentDescription="@string/settings" />
-    </LinearLayout>
-
-    <TextView
-        android:id="@+id/statusText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="4dp"
-        android:textColor="@color/dimobox_muted"
-        android:textSize="12sp" />
-
-    <WebView
-        android:id="@+id/agentBrowser"
-        android:layout_width="match_parent"
-        android:layout_height="300dp"
-        android:visibility="gone" />
-
-    <ScrollView
-        android:id="@+id/chatScroll"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:fillViewport="true">
+        android:layout_height="match_parent"
+        android:orientation="horizontal">
 
         <LinearLayout
-            android:id="@+id/chatContainer"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:id="@+id/historyPane"
+            android:layout_width="204dp"
+            android:layout_height="match_parent"
             android:orientation="vertical"
-            android:padding="12dp" />
-    </ScrollView>
-
-    <LinearLayout
-        android:id="@+id/attachmentsRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:background="@color/dimobox_surface"
-        android:paddingHorizontal="8dp"
-        android:visibility="gone" />
-
-    <LinearLayout
-        android:id="@+id/chatComposer"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:background="@color/dimobox_surface"
-        android:padding="8dp">
-
-        <ImageButton
-            android:id="@+id/attachButton"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@android:drawable/ic_menu_gallery"
-            android:contentDescription="@string/attach" />
-
-        <ImageButton
-            android:id="@+id/quickActionsButton"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@android:drawable/ic_menu_manage"
-            android:contentDescription="@string/quick_actions" />
-
-        <ImageButton
-            android:id="@+id/internetButton"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@android:drawable/ic_menu_compass"
-            android:contentDescription="@string/internet_off" />
-
-        <EditText
-            android:id="@+id/inputText"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/bg_bubble_assistant"
-            android:hint="@string/input_hint"
-            android:textColor="@color/dimobox_text"
-            android:textColorHint="@color/dimobox_muted"
             android:padding="12dp"
-            android:maxLines="5"
-            android:inputType="textMultiLine|textCapSentences" />
+            android:visibility="gone" />
 
-        <ImageButton
-            android:id="@+id/micButton"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:layout_marginStart="6dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@android:drawable/ic_btn_speak_now"
-            android:contentDescription="@string/voice" />
+        <LinearLayout
+            android:id="@+id/chatBody"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
-        <Button
-            android:id="@+id/sendButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:text="@string/send"
-            android:textColor="#FFFFFF"
-            android:backgroundTint="@color/dimobox_user_bubble" />
+            <LinearLayout
+                android:id="@+id/chatToolbar"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="8dp">
+
+                <ImageButton
+                    android:id="@+id/sessionsButton"
+                    style="@style/Chat.IconButton"
+                    android:src="@drawable/ic_chat_history"
+                    android:contentDescription="@string/sessions" />
+
+                <TextView
+                    android:id="@+id/chatBrand"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/chat_brand"
+                    android:textColor="@color/dimobox_text"
+                    android:textSize="19sp" />
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1">
+                    <Spinner
+                        android:id="@+id/modelSpinner"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="6dp"
+                        android:visibility="gone" />
+                </FrameLayout>
+
+                <ImageButton
+                    android:id="@+id/newChatButton"
+                    style="@style/Chat.IconButton"
+                    android:src="@drawable/ic_chat_new"
+                    android:contentDescription="@string/new_chat" />
+
+                <ImageButton
+                    android:id="@+id/settingsButton"
+                    style="@style/Chat.IconButton"
+                    android:src="@drawable/ic_chat_settings"
+                    android:contentDescription="@string/settings" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/dimobox_border" />
+
+            <WebView
+                android:id="@+id/agentBrowser"
+                android:layout_width="match_parent"
+                android:layout_height="300dp"
+                android:visibility="gone" />
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <ScrollView
+                    android:id="@+id/chatScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:scrollbarStyle="outsideOverlay">
+
+                    <LinearLayout
+                        android:id="@+id/chatContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="top|center_horizontal"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="16dp"
+                        android:paddingTop="16dp"
+                        android:paddingBottom="8dp" />
+                </ScrollView>
+
+                <LinearLayout
+                    android:id="@+id/chatWelcome"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:padding="24dp">
+
+                    <ImageView
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:padding="11dp"
+                        android:background="@drawable/bg_chat_mark"
+                        android:src="@drawable/ic_chat_mark"
+                        android:importantForAccessibility="no" />
+
+                    <TextView
+                        android:id="@+id/chatWelcomeTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="@string/chat_welcome"
+                        android:textColor="@color/dimobox_text"
+                        android:textSize="25sp" />
+                </LinearLayout>
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/statusText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:paddingHorizontal="18dp"
+                android:paddingVertical="4dp"
+                android:textColor="@color/dimobox_muted"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:id="@+id/composerCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginHorizontal="12dp"
+                android:layout_marginBottom="10dp"
+                android:orientation="vertical"
+                android:background="@drawable/bg_chat_composer"
+                android:padding="5dp">
+
+                <LinearLayout
+                    android:id="@+id/attachmentsRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="6dp"
+                    android:visibility="gone" />
+
+                <HorizontalScrollView
+                    android:id="@+id/quickActionScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:scrollbars="none"
+                    android:visibility="gone">
+                    <LinearLayout
+                        android:id="@+id/quickActionStrip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="5dp" />
+                </HorizontalScrollView>
+
+                <EditText
+                    android:id="@+id/inputText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:background="@android:color/transparent"
+                    android:hint="@string/input_hint"
+                    android:textColor="@color/dimobox_text"
+                    android:textColorHint="@color/dimobox_muted"
+                    android:gravity="top|start"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="12dp"
+                    android:textSize="16sp"
+                    android:maxLines="5"
+                    android:inputType="textMultiLine|textCapSentences" />
+
+                <LinearLayout
+                    android:id="@+id/chatComposer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="2dp"
+                    android:paddingBottom="2dp">
+
+                    <ImageButton
+                        android:id="@+id/attachButton"
+                        style="@style/Chat.IconButton"
+                        android:src="@drawable/ic_chat_attach"
+                        android:contentDescription="@string/attach" />
+
+                    <ImageButton
+                        android:id="@+id/internetButton"
+                        style="@style/Chat.IconButton"
+                        android:src="@drawable/ic_chat_globe"
+                        android:contentDescription="@string/internet_off" />
+
+                    <ImageButton
+                        android:id="@+id/quickActionsButton"
+                        style="@style/Chat.IconButton"
+                        android:src="@drawable/ic_chat_actions"
+                        android:contentDescription="@string/quick_actions" />
+
+                    <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+
+                    <ImageButton
+                        android:id="@+id/micButton"
+                        style="@style/Chat.IconButton"
+                        android:src="@drawable/ic_chat_voice"
+                        android:contentDescription="@string/voice" />
+
+                    <ImageButton
+                        android:id="@+id/sendButton"
+                        style="@style/Chat.IconButton"
+                        android:layout_marginStart="4dp"
+                        android:background="@drawable/bg_chat_send"
+                        android:src="@drawable/ic_chat_send"
+                        android:tint="@color/dimobox_on_accent"
+                        android:contentDescription="@string/send" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/workspacePane"
+            android:layout_width="190dp"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:visibility="gone" />
     </LinearLayout>
-
 </LinearLayout>
+</FrameLayout>

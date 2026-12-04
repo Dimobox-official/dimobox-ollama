@@ -73,13 +73,11 @@ class TerminalActivity : AppCompatActivity() {
         }
         val ubuntu = Button(this).apply {
             text = getString(R.string.terminal_install_ubuntu)
-            isEnabled = useTermux
-            setOnClickListener { installUbuntu() }
+            setOnClickListener { if (useTermux) installUbuntu() else showTermuxConnect() }
         }
         val sdkButton = Button(this).apply {
             text = getString(R.string.sdk_button)
-            isEnabled = useTermux
-            setOnClickListener { installAndroidSdk() }
+            setOnClickListener { if (useTermux) installAndroidSdk() else showTermuxConnect() }
         }
         val adbButton = Button(this).apply {
             text = getString(R.string.adb_button)
@@ -146,11 +144,11 @@ class TerminalActivity : AppCompatActivity() {
         }
     }
 
-    private fun runCommand(cmd: String) {
+    private fun runCommand(cmd: String, interactive: Boolean = Regex("""^pkg\s+(up|upgrade)(?:\s|$)""")
+        .containsMatchIn(cmd.trim()), onResult: ((String) -> Unit)? = null) {
         append("$ $cmd\n")
         if (useTermux) {
             busy = true
-            val interactive = Regex("""^pkg\s+(up|upgrade)(?:\s|$)""").containsMatchIn(cmd.trim())
             append(getString(if (interactive) R.string.terminal_interactive else R.string.terminal_running) + "\n")
             Thread {
                 val result = TermuxBridge.execute(this, cmd, 600L, interactive) {
@@ -162,6 +160,7 @@ class TerminalActivity : AppCompatActivity() {
                 }
                 busy = false
                 append(result.removePrefix("[termux] ") + "\n")
+                onResult?.invoke(result)
             }.start()
         } else {
             val w = writer
@@ -184,24 +183,51 @@ class TerminalActivity : AppCompatActivity() {
     /** Установка Ubuntu через proot-distro в Termux (интернет нужен, ~5–10 минут). */
     private fun installUbuntu() {
         if (busy) return
-        busy = true
         append(getString(R.string.terminal_installing_ubuntu) + "\n")
-        Thread {
-            val result = TermuxBridge.execute(
-                this,
-                "pkg install -y proot-distro && proot-distro install ubuntu && " +
-                    "echo UBUNTU_READY || echo UBUNTU_FAIL",
-                600L
-            )
-            busy = false
-            append(result + "\n")
-            append(
-                getString(
-                    if (result.contains("UBUNTU_READY")) R.string.terminal_ubuntu_ready
-                    else R.string.terminal_ubuntu_fail
-                ) + "\n"
-            )
-        }.start()
+        val script = """
+            set -e
+            command -v proot-distro >/dev/null || pkg install -y proot-distro
+            if ! proot-distro login ubuntu -- /bin/true >/dev/null 2>&1; then
+                if proot-distro install --help | grep -q -- '--name'; then
+                    proot-distro install ubuntu:24.04 --name ubuntu
+                else
+                    proot-distro install ubuntu
+                fi
+            fi
+            proot-distro login ubuntu -- cat /etc/os-release
+        """.trimIndent()
+        runCommand(script, interactive = true) { result ->
+            append(getString(if (result.startsWith("[termux] exit=0\n"))
+                R.string.terminal_ubuntu_ready else R.string.terminal_ubuntu_fail) + "\n")
+        }
+    }
+
+    private val requestTermux = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) enableTermux()
+    }
+
+    private fun enableTermux() {
+        getSharedPreferences("dimobox", MODE_PRIVATE).edit().putBoolean("shell_termux", true).apply()
+        recreate()
+    }
+
+    private fun showTermuxConnect() {
+        android.app.AlertDialog.Builder(this).setTitle(R.string.shell_termux)
+            .setMessage(R.string.termux_connection_help)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setNeutralButton(R.string.copy_termux_connect) { _, _ ->
+                val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Termux", TermuxBridge.CONNECT_COMMAND))
+                packageManager.getLaunchIntentForPackage(TermuxBridge.TERMUX_PACKAGE)?.let { startActivity(it) }
+            }
+            .setPositiveButton(R.string.termux_connect) { _, _ ->
+                if (TermuxBridge.isInstalled(this)) {
+                    if (TermuxBridge.permissionGranted(this)) enableTermux()
+                    else requestTermux.launch(TermuxBridge.PERMISSION_RUN_COMMAND)
+                }
+            }.show()
     }
 
     /** Среда сборки APK на телефоне: aapt2, d8, apksigner, JDK + скрипт build-apk (через Termux). */
@@ -210,13 +236,22 @@ class TerminalActivity : AppCompatActivity() {
         busy = true
         append(getString(R.string.sdk_installing) + "\n")
         Thread {
-            val url = "https://raw.githubusercontent.com/Dimobox-official/" +
-                "dimobox-ollama/main/DimoboxOllamaAndroid/sdk-on-phone/setup-android-sdk.sh"
-            val result = TermuxBridge.execute(
-                this,
-                "curl -sL $url -o /tmp/setup-sdk.sh && bash /tmp/setup-sdk.sh && echo SDK_READY || echo SDK_FAIL",
-                600L
-            )
+            val result = runCatching {
+                fun encoded(name: String): String = assets.open(name).use {
+                    android.util.Base64.encodeToString(it.readBytes(), android.util.Base64.NO_WRAP)
+                }
+                val setup = encoded("setup-android-sdk.sh")
+                val build = encoded("build-apk.sh")
+                val command = """
+                    temp=${'$'}(mktemp -d) || exit 1
+                    trap 'rm -rf -- "${'$'}temp"' EXIT
+                    printf %s '$setup' | base64 -d > "${'$'}temp/setup.sh" &&
+                    printf %s '$build' | base64 -d > "${'$'}temp/build-apk" &&
+                    DIMOBOX_BUILD_APK_SOURCE="${'$'}temp/build-apk" bash "${'$'}temp/setup.sh" &&
+                    echo SDK_READY
+                """.trimIndent()
+                TermuxBridge.execute(this, command, 600L)
+            }.getOrElse { it.localizedMessage ?: "SDK setup failed" }
             busy = false
             append(result + "\n")
             if (result.contains("SDK_READY")) append(getString(R.string.sdk_done) + "\n")

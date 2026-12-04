@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="dimobox_base">#FF1B1E27</color>
-    <color name="dimobox_surface">#FF262A36</color>
-    <color name="dimobox_input">#FF2F3342</color>
-    <color name="dimobox_text">#FFF2F4FA</color>
-    <color name="dimobox_muted">#FF9AA0B4</color>
-    <color name="dimobox_accent">#FF6C8CFF</color>
-    <color name="dimobox_accent_dark">#FF4A63C8</color>
-    <color name="dimobox_user_bubble">#FF3A5BD9</color>
-    <color name="dimobox_assistant_bubble">#FF2F3342</color>
+    <color name="dimobox_base">#FF151515</color>
+    <color name="dimobox_surface">#FF232323</color>
+    <color name="dimobox_input">#FF303030</color>
+    <color name="dimobox_text">#FFF0F0F0</color>
+    <color name="dimobox_muted">#FFABABAB</color>
+    <color name="dimobox_accent">#FFFFA469</color>
+    <color name="dimobox_accent_dark">#FF686868</color>
+    <color name="dimobox_user_bubble">#FF303030</color>
+    <color name="dimobox_assistant_bubble">#FF242424</color>
+    <color name="dimobox_border">#FF383838</color>
+    <color name="dimobox_on_accent">#FF1A1A1A</color>
+    <color name="dimobox_sidebar">#FF1C1C1C</color>
     <color name="ic_launcher_background">#FF3A5BD9</color>
 </resources>

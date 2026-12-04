@@ -2,4 +2,7 @@
 <paths>
     <cache-path name="camera" path="camera/" />
     <files-path name="attachments" path="attachments/" />
+    <files-path name="workspace" path="workspace/" />
+    <external-files-path name="downloads" path="Download/" />
+    <external-files-path name="pictures" path="Pictures/" />
 </paths>

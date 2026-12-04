@@ -24,6 +24,8 @@ object WebTools {
     private fun isAllowed(name: String): Boolean {
         val category = when {
             name.startsWith("fs_") -> "files"
+            name == "android_build_apk" || name == "github_prepare_release" ->
+                return toolPermissions.get()?.containsAll(listOf("files", "terminal")) != false
             name.startsWith("shell_") -> "terminal"
             name.startsWith("phone_") -> "phone"
             name.startsWith("adb_") || name == "apk_inspect" -> "adb"
@@ -35,8 +37,12 @@ object WebTools {
     }
     fun internetAllowed(): Boolean = internet.get() != false
     fun isNetworkTool(name: String): Boolean =
-        name in listOf("web_search", "open_webpage", "download_file") ||
+        name in listOf("web_search", "open_webpage", "download_file", "github_prepare_release") ||
             name.startsWith("browser_") || PluginTools.isNetworkTool(name)
+
+    fun toolAvailable(name: String): Boolean = isAllowed(name) &&
+        (internetAllowed() || !isNetworkTool(name)) &&
+        (!name.startsWith("phone_") || PhoneAgentService.isEnabled())
 
     fun execute(name: String, args: JSONObject): String = when {
         !isAllowed(name) -> "This tool is disabled in the chat’s agent permissions."
@@ -44,6 +50,8 @@ object WebTools {
         name == "web_search" -> webSearch(args.optString("query"))
         name == "open_webpage" -> openWebpage(args.optString("url"))
         name == "download_file" -> downloadFile(args.optString("url"), args.optString("filename"))
+        name == "android_build_apk" -> FileTools.buildApk(args)
+        name == "github_prepare_release" -> FileTools.prepareRelease(args)
         name == "draw" || name == "video_frames" || name == "transcribe_audio" || name == "apk_inspect" -> MediaTools.execute(name, args)
         name.startsWith("fs_") -> FileTools.execute(name, args)
         name.startsWith("browser_") -> AgentBrowser.execute(name, args)

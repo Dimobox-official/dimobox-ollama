@@ -55,6 +55,13 @@
             android:name=".TermuxResultReceiver"
             android:exported="false" />
 
+        <service android:name=".AgentKeyboardService" android:exported="true"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:label="@string/agent_keyboard">
+            <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/agent_keyboard" />
+        </service>
+
         <activity
             android:name=".TerminalActivity"
             android:exported="false"

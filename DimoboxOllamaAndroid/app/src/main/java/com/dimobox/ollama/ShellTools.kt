@@ -60,12 +60,44 @@ object ShellTools {
     }
 
     fun execute(name: String, args: JSONObject): String {
-        if (name != "shell_exec") return "Неизвестный инструмент: $name"
         val ctx = appContext ?: return "Shell не инициализирован."
         if (!shellEnabled(ctx)) return "Shell-песочница выключена пользователем (Настройки → Продвинутые)."
+        val termuxReady = termuxEnabled(ctx) && TermuxBridge.isInstalled(ctx) && TermuxBridge.permissionGranted(ctx)
+        if (name == "shell_environment") {
+            val base = "Android shell: available. Workspace: ${FileTools.workspacePath()}."
+            if (!termuxReady) return "$base Termux: not connected. Connect it from the Dimobox terminal."
+            val state = TermuxBridge.execute(ctx, """
+                printf 'Termux: %s\n' "${'$'}PREFIX"
+                for tool in python node git clang proot-distro build-apk gh; do
+                    command -v "${'$'}tool" || continue
+                done
+                if command -v proot-distro >/dev/null && proot-distro login ubuntu -- /bin/true >/dev/null 2>&1; then
+                    printf 'Ubuntu: available\n'
+                else
+                    printf 'Ubuntu: use Install Ubuntu in Dimobox Terminal\n'
+                fi
+            """.trimIndent(), 20)
+            return "$base\n$state"
+        }
+        if (name != "shell_exec") return "Неизвестный инструмент: $name"
         val command = args.optString("command").trim()
         if (command.isEmpty()) return "Пустая команда."
         val timeout = args.optLong("timeout_sec", DEFAULT_TIMEOUT_SEC).coerceIn(5L, MAX_TIMEOUT_SEC)
+        when (args.optString("backend", "auto")) {
+            "android" -> return runLocal(ctx, command, timeout, useRoot = false)
+            "termux" -> return if (termuxReady) TermuxBridge.execute(ctx, command, timeout)
+                else "Termux is not connected. Connect it from the Dimobox terminal."
+            "ubuntu" -> {
+                if (!termuxReady) return "Termux is not connected. Connect it and install Ubuntu from the Dimobox terminal."
+                val encoded = android.util.Base64.encodeToString(command.toByteArray(), android.util.Base64.NO_WRAP)
+                return TermuxBridge.execute(ctx, """
+                    command -v proot-distro >/dev/null || { echo 'Install Ubuntu in Dimobox Terminal first.' >&2; exit 1; }
+                    printf %s '$encoded' | base64 -d | proot-distro login ubuntu -- /bin/bash -s
+                """.trimIndent(), timeout)
+            }
+            "auto" -> Unit
+            else -> return "Choose backend: auto, android, termux or ubuntu."
+        }
 
         // Приоритет бэкендов: Termux (полный Linux) → root (su) → sh-песочница.
         if (termuxEnabled(ctx) && TermuxBridge.isInstalled(ctx)) {
