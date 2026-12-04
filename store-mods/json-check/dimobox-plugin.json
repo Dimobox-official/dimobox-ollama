@@ -1,0 +1,9 @@
+{
+  "name": "JSON Check",
+  "version": "1.0.0",
+  "description": "Проверка и форматирование JSON",
+  "author": "Dimobox",
+  "source": "https://github.com/Dimobox-official/dimobox-ollama",
+  "license": "MIT",
+  "entrypoint": "src/JsonCheck.psm1"
+}

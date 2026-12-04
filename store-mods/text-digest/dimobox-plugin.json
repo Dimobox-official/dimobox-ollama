@@ -1,0 +1,9 @@
+{
+  "name": "Text Digest",
+  "version": "1.0.0",
+  "description": "SHA-256 для текста UTF-8",
+  "author": "Dimobox",
+  "source": "https://github.com/Dimobox-official/dimobox-ollama",
+  "license": "MIT",
+  "entrypoint": "src/TextDigest.psm1"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "Study Coach",
+  "version": "1.0.0",
+  "description": "Офлайн-подсказки по математике, физике и языку",
+  "author": "Dimobox",
+  "source": "https://github.com/Dimobox-official/dimobox-ollama",
+  "license": "MIT",
+  "entrypoint": "src/StudyCoach.psm1"
+}
