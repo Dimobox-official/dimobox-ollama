@@ -75,12 +75,12 @@ function Find-Ollama {
 
 function New-OllamaShortcut([string]$Path, [string]$Model, [string]$Description) {
     if (-not $script:OllamaExe) { return }
-    $managerScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Manager.ps1'
+    $chatScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat-GUI.ps1'
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($Path)
     $shortcut.TargetPath = $powershell
-    $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$managerScript`""
+    $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$chatScript`""
     $shortcut.WorkingDirectory = $PSScriptRoot
     $shortcut.Description = $Description
     $icon = Join-Path $PSScriptRoot 'Dimobox-Ollama.ico'
@@ -376,8 +376,8 @@ function Complete-Installation([object[]]$Results) {
     $firstShortcut = $null
     $index = 0
     foreach ($result in @($firstResult)) {
-        $shortcutName = 'Dimobox Ollama Manager.lnk'
-        $description = 'Открыть графический чат и менеджер моделей'
+        $shortcutName = 'Dimobox Ollama.lnk'
+        $description = 'Открыть чат Dimobox Ollama'
         if ($desktopCheck.Checked) {
             $desktopPath = Join-Path $desktop $shortcutName
             New-OllamaShortcut $desktopPath $result.ChatModel $description
@@ -405,14 +405,14 @@ function Complete-Installation([object[]]$Results) {
             [System.Windows.Forms.MessageBox]::Show('Ярлык выделен в Проводнике. Щёлкните по нему правой кнопкой и выберите «Закрепить на панели задач» (если этот пункт доступен в вашей версии Windows).', 'Закрепление ярлыка') | Out-Null
         }
     }
-    Set-Status "Готово. Открываю графический менеджер…"
-    $managerScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Manager.ps1'
+    Set-Status "Готово. Открываю чат…"
+    $chatScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat-GUI.ps1'
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    if (Test-Path -LiteralPath $managerScript) {
-        $null = Start-Process -FilePath $powershell -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -File `"$managerScript`""
+    if (Test-Path -LiteralPath $chatScript) {
+        $null = Start-Process -FilePath $powershell -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$chatScript`" -Model `"$($firstResult.ChatModel)`""
     } else {
-        Write-SetupLog "Manager script is missing at '$managerScript'; skipping automatic launch instead of opening a console chat."
-        [System.Windows.Forms.MessageBox]::Show('Модели установлены, но файл менеджера не найден. Откройте Dimobox Ollama Manager ярлыком рабочего стола или восстановите установку.', 'Менеджер не найден', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+        Write-SetupLog "Chat script is missing at '$chatScript'."
+        [System.Windows.Forms.MessageBox]::Show('Модели установлены. Чтобы открыть чат, восстановите установку Dimobox Ollama.', 'Чат не найден', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
     }
     $form.Close()
 }

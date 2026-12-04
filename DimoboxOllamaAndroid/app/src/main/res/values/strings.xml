@@ -21,6 +21,8 @@
     <string name="chat_welcome">Чем займёмся?</string>
     <string name="chat_appearance">Оформление чата</string>
     <string name="chat_standard_theme">Стандартное тёмное</string>
+    <string name="chat_orange_theme">Чёрная · яркий оранжевый</string>
+    <string name="chat_blue_theme">Чёрная · синий</string>
     <string name="theme_edit">Изменить элементы</string>
     <string name="theme_custom">Моё оформление</string>
     <string name="theme_media_pick">Выбрать файл…</string>
@@ -40,6 +42,18 @@
     <string name="file_action_error">Не удалось выполнить: %1$s</string>
     <string name="apk_build_action">Собрать APK</string>
     <string name="apk_build_progress">Termux собирает и подписывает APK…</string>
+    <string name="apk_project_done">APK собран и подписан. Файл %1$s.</string>
+    <string name="apk_java_project_required">Выберите папку Java-проекта, в которой есть AndroidManifest.xml и src. Для Gradle и Kotlin используйте их сборщик.</string>
+    <string name="apk_project_size">Проект превышает лимит сборки на телефоне.</string>
+    <string name="apk_select_project">Сначала выберите папку проекта в настройках или создайте игру в этом чате.</string>
+    <string name="equation_title">Линейное уравнение</string>
+    <string name="geometry_title">Чертёж по координатам</string>
+    <string name="settings_section_models">Модели и сервер</string>
+    <string name="settings_section_appearance">Внешний вид и язык</string>
+    <string name="settings_section_access">Доступ агента</string>
+    <string name="settings_section_device">Устройство</string>
+    <string name="sandbox_checking">Проверяю изолированное пространство…</string>
+    <string name="sandbox_ready">Изолированное пространство работает. Здесь агент может создавать и читать временные текстовые файлы.</string>
     <string name="apk_build_done">APK игры «%1$s» готов.</string>
     <string name="apk_build_permissions">Разрешите «Файлы» и «Терминал» в доступе агента.</string>
     <string name="github_release_action">Релиз на GitHub</string>

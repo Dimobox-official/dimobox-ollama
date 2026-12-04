@@ -35,6 +35,41 @@ object StudyTools {
             .put("b", match.groupValues[3]).put("op", op)
     }
 
+    fun explicitEquation(text: String, title: String): JSONObject? {
+        val normalized = text.replace('−', '-')
+        val match = Regex("""(?iu)^(?:(?:реши(?:те)?\s+уравнение|solve(?:\s+the\s+equation)?)\s*[:：]?\s*)?([+-]?\s*(?:\d{1,12}(?:/\d{1,12})?)?)\s*[xх](?:\s*([+-])\s*(\d{1,12}(?:/\d{1,12})?))?\s*=\s*([+-]?\s*\d{1,12}(?:/\d{1,12})?)\s*[.!?]?$""")
+            .matchEntire(normalized.trim()) ?: return null
+        val (coefficient, sign, offset, result) = match.destructured
+        val a = when (val clean = coefficient.filterNot(Char::isWhitespace)) {
+            "", "+" -> "1"
+            "-" -> "-1"
+            else -> clean
+        }
+        return JSONObject().put("kind", "equation").put("title", title).put("a", a)
+            .put("b", if (offset.isEmpty()) "0" else sign + offset)
+            .put("c", result.filterNot(Char::isWhitespace))
+    }
+
+    fun explicitGeometry(text: String, title: String): JSONObject? {
+        if (!Regex("""(?iu)черт[её]ж|нарисуй|треугольник|многоугольник|geometry|diagram|draw|triangle|polygon""")
+                .containsMatchIn(text)) return null
+        val coordinates = Regex("""(?iu)(?<![\p{L}\p{N}])([\p{L}][\p{L}\p{N}]{0,5})\s*\(\s*([+-]?\d+(?:\.\d+)?)\s*[,;]\s*([+-]?\d+(?:\.\d+)?)\s*\)""")
+            .findAll(text).take(21).toList()
+        if (coordinates.size !in 3..20 ||
+            coordinates.map { it.groupValues[1].lowercase() }.distinct().size != coordinates.size) return null
+        val points = JSONArray()
+        val labels = JSONArray()
+        for (coordinate in coordinates) {
+            val (_, label, x, y) = coordinate.groupValues
+            val vx = x.toDoubleOrNull() ?: return null
+            val vy = y.toDoubleOrNull() ?: return null
+            if (!vx.isFinite() || !vy.isFinite()) return null
+            points.put(JSONArray().put(vx).put(vy))
+            labels.put(label)
+        }
+        return JSONObject().put("kind", "geometry").put("title", title).put("points", points).put("labels", labels)
+    }
+
     private data class Fraction private constructor(val n: BigInteger, val d: BigInteger) {
         companion object {
             fun of(n: BigInteger, d: BigInteger): Fraction {
@@ -144,7 +179,8 @@ object StudyTools {
                 }
                 "geometry", "drawing" -> {
                     val geometry = kind == "geometry"
-                    val paths = if (geometry) JSONArray().put(data.getJSONArray("points")) else data.getJSONArray("paths")
+                    val paths = if (geometry) JSONArray().put(data.optJSONArray("points") ?: data.getJSONArray("geometry"))
+                        else data.getJSONArray("paths")
                     require(paths.length() in 1..16) { "Use 1–16 paths." }
                     val lines = (0 until paths.length()).map { i ->
                         val path = paths.getJSONArray(i)

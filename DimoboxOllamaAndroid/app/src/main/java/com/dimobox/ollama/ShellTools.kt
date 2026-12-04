@@ -62,9 +62,10 @@ object ShellTools {
     fun execute(name: String, args: JSONObject): String {
         val ctx = appContext ?: return "Shell не инициализирован."
         if (!shellEnabled(ctx)) return "Shell-песочница выключена пользователем (Настройки → Продвинутые)."
+        if (name == "shell_isolated_workspace") return IsolatedWorkspace.execute(ctx, args, WebTools.chatId())
         val termuxReady = termuxEnabled(ctx) && TermuxBridge.isInstalled(ctx) && TermuxBridge.permissionGranted(ctx)
         if (name == "shell_environment") {
-            val base = "Android shell: available. Workspace: ${FileTools.workspacePath()}."
+            val base = "Android shell: available. Workspace: ${FileTools.workspacePath()}. Isolated workspace: shell_isolated_workspace."
             if (!termuxReady) return "$base Termux: not connected. Connect it from the Dimobox terminal."
             val state = TermuxBridge.execute(ctx, """
                 printf 'Termux: %s\n' "${'$'}PREFIX"
@@ -104,9 +105,8 @@ object ShellTools {
             if (TermuxBridge.permissionGranted(ctx)) {
                 return TermuxBridge.execute(ctx, command, timeout)
             }
-            return "[sandbox] Termux установлен, но нет разрешения «Выполнять команды в Termux» " +
-                "(Настройки → Продвинутые). Команда выполнена в песочнице:\n" +
-                runLocal(ctx, command, timeout, useRoot = false)
+            return "Termux установлен. Разрешите «Выполнять команды в Termux» в настройках Dimobox. " +
+                "Если нужна обычная оболочка Android, выберите backend=android."
         }
 
         return runLocal(ctx, command, timeout, rootEnabled(ctx) && suAvailable())

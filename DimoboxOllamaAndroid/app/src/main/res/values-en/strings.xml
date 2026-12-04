@@ -156,6 +156,8 @@ Version %1$s · Source code: github.com/Dimobox-official/dimobox-ollama</string>
     <string name="chat_welcome">What are we working on?</string>
     <string name="chat_appearance">Chat appearance</string>
     <string name="chat_standard_theme">Standard dark</string>
+    <string name="chat_orange_theme">Black · bright orange</string>
+    <string name="chat_blue_theme">Black · blue</string>
     <string name="theme_edit">Edit elements</string>
     <string name="theme_custom">My theme</string>
     <string name="theme_media_pick">Choose file…</string>
@@ -175,6 +177,18 @@ Version %1$s · Source code: github.com/Dimobox-official/dimobox-ollama</string>
     <string name="file_action_error">Could not complete the action: %1$s</string>
     <string name="apk_build_action">Build APK</string>
     <string name="apk_build_progress">Termux is building and signing the APK…</string>
+    <string name="apk_project_done">The APK was built and signed. File %1$s.</string>
+    <string name="apk_java_project_required">Choose a Java project containing AndroidManifest.xml and src. Gradle and Kotlin projects require their own build tools.</string>
+    <string name="apk_project_size">This project exceeds the phone builder limits.</string>
+    <string name="apk_select_project">Choose a project folder in settings or create a game in this chat first.</string>
+    <string name="equation_title">Linear equation</string>
+    <string name="geometry_title">Coordinate drawing</string>
+    <string name="settings_section_models">Models and server</string>
+    <string name="settings_section_appearance">Appearance and language</string>
+    <string name="settings_section_access">Agent access</string>
+    <string name="settings_section_device">Device</string>
+    <string name="sandbox_checking">Checking the isolated workspace…</string>
+    <string name="sandbox_ready">The isolated workspace is ready. The agent can create and read temporary text files here.</string>
     <string name="apk_build_done">The APK for “%1$s” is ready.</string>
     <string name="apk_build_permissions">Allow Files and Terminal in the chat’s agent permissions.</string>
     <string name="github_release_action">GitHub release</string>

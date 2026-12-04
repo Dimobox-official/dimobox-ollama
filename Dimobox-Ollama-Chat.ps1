@@ -108,7 +108,7 @@ try {
             Write-Host '  /help или /?  — показать эти подсказки'
             Write-Host '  /clear        — очистить историю диалога'
             Write-Host '  /url <ссылка> — открыть HTTPS-страницу, если это разрешено в менеджере'
-            Write-Host '  /manager      — открыть Dimobox Ollama Manager'
+            Write-Host '  /manager      — открыть графический чат Dimobox Ollama'
             Write-Host '  /exit         — закрыть чат'
             continue
         }
@@ -122,11 +122,11 @@ try {
             continue
         }
         if ($promptText -match '^/manager$') {
-            $managerScript = Join-Path $PSScriptRoot 'Dimobox-Ollama-Manager.ps1'
-            if (Test-Path -LiteralPath $managerScript) {
+            $chatGui = Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat-GUI.ps1'
+            if (Test-Path -LiteralPath $chatGui) {
                 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-                Start-Process -FilePath $powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -File `"$managerScript`"" | Out-Null
-            } else { Write-Host 'Файл менеджера не найден. Переустановите приложение.' -ForegroundColor Yellow }
+                Start-Process -FilePath $powershell -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$chatGui`"" | Out-Null
+            } else { Write-Host 'Графический чат не найден. Переустановите приложение.' -ForegroundColor Yellow }
             continue
         }
         if ($promptText -match '^/url\s*(.*)$') {

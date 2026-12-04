@@ -1,4 +1,4 @@
 @echo off
 chcp 65001 >nul
-powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File "%~dp0Dimobox-Ollama-Manager.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "%~dp0Dimobox-Ollama-Chat-GUI.ps1"
 if errorlevel 1 pause

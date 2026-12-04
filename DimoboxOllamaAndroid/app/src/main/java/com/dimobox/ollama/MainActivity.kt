@@ -477,7 +477,7 @@ class MainActivity : AppCompatActivity() {
                 minimumHeight = (44 * density).toInt()
                 setPaddingRelative((12 * density).toInt(), 0, (8 * density).toInt(), 0)
                 val palette = PluginTools.generatedTheme()
-                val color = if (selected) palette?.accent ?: ContextCompat.getColor(this@MainActivity, R.color.dimobox_accent)
+                val color = if (selected) palette?.accent ?: baseAccent()
                     else palette?.surface?.let(ThemeStudio::readableOn) ?: ContextCompat.getColor(this@MainActivity, R.color.dimobox_text)
                 setTextColor(color)
                 val attrs = android.util.TypedValue()
@@ -514,7 +514,7 @@ class MainActivity : AppCompatActivity() {
         button.contentDescription = getString(if (session.allowInternet) R.string.internet_on else R.string.internet_off)
         button.alpha = if (session.allowInternet) 1f else 0.6f
         val color = if (session.allowInternet) PluginTools.generatedTheme()?.accent
-            ?: ContextCompat.getColor(this, R.color.dimobox_accent) else composerTextColor()
+            ?: baseAccent() else composerTextColor()
         applyThemeIcon(button, "internet", R.drawable.ic_chat_globe, color, PluginTools.generatedTheme())
     }
 
@@ -605,9 +605,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSettings() {
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(56, 32, 56, 0)
+            setPadding(dp(18), dp(6), dp(18), dp(14))
+        }
+        fun section(title: Int, vararg controls: View) {
+            layout.addView(TextView(this).apply {
+                setText(title)
+                setTextColor(baseAccent())
+                textSize = 13f
+                typeface = android.graphics.Typeface.create("sans-serif-medium", 0)
+                setPadding(dp(6), dp(14), dp(6), dp(7))
+            })
+            layout.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_chat_composer)
+                setPadding(dp(7), dp(5), dp(7), dp(5))
+                for (control in controls) {
+                    if (control is Button && control !is android.widget.CompoundButton) {
+                        control.isAllCaps = false
+                        control.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        control.setPaddingRelative(dp(12), dp(4), dp(10), dp(4))
+                    }
+                    addView(control, LinearLayout.LayoutParams(-1, -2))
+                }
+            })
         }
         val input = EditText(this).apply {
             setText(serverUrl)
@@ -623,7 +646,7 @@ class MainActivity : AppCompatActivity() {
             text = if (downloaded.isEmpty()) getString(R.string.local_none)
             else downloaded.joinToString("\n") { "✓ " + it.title }
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.dimobox_muted))
-            setPadding(0, 12, 0, 0)
+            setPadding(dp(10), dp(4), dp(10), dp(6))
         }
         val downloadButton = Button(this).apply {
             text = getString(R.string.local_download)
@@ -633,7 +656,7 @@ class MainActivity : AppCompatActivity() {
             text = if (PhoneAgentService.isEnabled()) getString(R.string.autopilot_on)
             else getString(R.string.autopilot_off)
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.dimobox_muted))
-            setPadding(0, 12, 0, 0)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
         }
         autopilotLabel = autopilotInfo
         val autopilotButton = Button(this).apply {
@@ -672,13 +695,7 @@ class MainActivity : AppCompatActivity() {
             text = getString(R.string.battery_button)
             setOnClickListener { requestBatteryWhitelist() }
         }
-        layout.addView(input)
-        layout.addView(localCheck)
-        layout.addView(localInfo)
-        layout.addView(downloadButton)
-        layout.addView(autopilotInfo)
-        layout.addView(autopilotButton)
-        layout.addView(Button(this).apply {
+        val keyboard = Button(this).apply {
             setText(R.string.agent_keyboard)
             setOnClickListener {
                 AlertDialog.Builder(this@MainActivity).setTitle(R.string.agent_keyboard)
@@ -687,40 +704,44 @@ class MainActivity : AppCompatActivity() {
                         startActivity(Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS))
                     }.setNegativeButton(android.R.string.cancel, null).show()
             }
-        })
-        layout.addView(pluginsButton)
-        layout.addView(Button(this).apply {
+        }
+        val permissions = Button(this).apply {
             setText(R.string.agent_permissions)
             setOnClickListener { if (!busy) showAgentPermissions() }
-        })
-        layout.addView(Button(this).apply {
+        }
+        val appearance = Button(this).apply {
             setText(R.string.chat_appearance)
             setOnClickListener { showAppearance() }
-        })
-        layout.addView(Button(this).apply {
+        }
+        val project = Button(this).apply {
             setText(R.string.project_folder)
             setOnClickListener { openProjectFolder.launch(null) }
-        })
-        layout.addView(Button(this).apply {
+        }
+        val language = Button(this).apply {
             text = PluginTools.translate("app_language", getString(R.string.app_language))
             setOnClickListener { if (!busy) showLanguage() }
-        })
-        layout.addView(Button(this).apply {
+        }
+        val quickPermissions = Button(this).apply {
             setText(R.string.quick_action_permissions)
             setOnClickListener { quickActionUi.permissions() }
-        })
-        layout.addView(Button(this).apply {
+        }
+        val storeButton = Button(this).apply {
             setText(R.string.plugin_store)
             setOnClickListener { showPluginStore() }
-        })
-        layout.addView(Button(this).apply {
+        }
+        val games = Button(this).apply {
             setText(R.string.games_button)
             setOnClickListener { startActivity(Intent(this@MainActivity, GameActivity::class.java)) }
-        })
-        layout.addView(terminalButton)
-        layout.addView(adbButton)
-        layout.addView(advancedButton)
-        layout.addView(batteryButton)
+        }
+        val vision = Button(this).apply {
+            setText(R.string.download_vision)
+            setOnClickListener { showVisionModelChoices() }
+        }
+        section(R.string.settings_section_models, input, localCheck, localInfo, downloadButton, vision)
+        section(R.string.settings_section_appearance, appearance, language)
+        section(R.string.settings_section_access, permissions, quickPermissions, autopilotInfo, autopilotButton, keyboard)
+        section(R.string.workspace_panel, project, pluginsButton, storeButton, games, terminalButton, adbButton)
+        section(R.string.settings_section_device, advancedButton, batteryButton)
         val aboutInfo = TextView(this).apply {
             text = getString(R.string.about_author, packageManager.getPackageInfo(packageName, 0).versionName)
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.dimobox_muted))
@@ -728,9 +749,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 20, 0, 0)
         }
         layout.addView(aboutInfo)
-        AlertDialog.Builder(this)
-            .setTitle(R.string.server_url)
-            .setMessage(R.string.server_help)
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.settings)
             .setView(ScrollView(this).apply { addView(layout) })
             .setPositiveButton(R.string.save) { _, _ ->
                 val url = input.text.toString().trim()
@@ -739,10 +759,10 @@ class MainActivity : AppCompatActivity() {
                 refreshModeUi()
                 if (!localMode) loadModels()
             }
-            .setNeutralButton(R.string.download_vision) { _, _ -> showVisionModelChoices() }
             .setNegativeButton(R.string.cancel, null)
             .setOnDismissListener { autopilotLabel = null }
             .show()
+        dialog.window?.setBackgroundDrawableResource(R.drawable.bg_chat_composer)
     }
 
     private var autopilotLabel: TextView? = null
@@ -1050,10 +1070,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAppearance() {
-        val themes = listOfNotNull(getString(R.string.chat_standard_theme), PluginTools.savedTheme()?.title)
+        val themes = listOfNotNull(getString(R.string.chat_orange_theme), getString(R.string.chat_blue_theme),
+            PluginTools.savedTheme()?.title)
+        val selected = if (PluginTools.generatedTheme() != null) 2 else if (usesBlueAccent()) 1 else 0
         AlertDialog.Builder(this).setTitle(R.string.chat_appearance)
-            .setSingleChoiceItems(themes.toTypedArray(), if (PluginTools.generatedTheme() != null) 1 else 0) { dialog, which ->
-                PluginTools.useSavedTheme(which == 1)
+            .setSingleChoiceItems(themes.toTypedArray(), selected) { dialog, which ->
+                if (which < 2) prefs.edit().putBoolean("blue_chat_accent", which == 1).apply()
+                PluginTools.useSavedTheme(which == 2)
                 applyPluginTheme()
                 renderSession()
                 refreshModeUi()
@@ -1063,6 +1086,11 @@ class MainActivity : AppCompatActivity() {
             .setNeutralButton(R.string.theme_edit) { _, _ -> showThemeEditor() }
             .show()
     }
+
+    private fun usesBlueAccent() = prefs.getBoolean("blue_chat_accent", false)
+
+    private fun baseAccent() = ContextCompat.getColor(this,
+        if (usesBlueAccent()) R.color.dimobox_accent_blue else R.color.dimobox_accent)
 
     private fun showThemeEditor() {
         AlertDialog.Builder(this).setTitle(R.string.theme_edit)
@@ -1580,7 +1608,8 @@ class MainActivity : AppCompatActivity() {
     // ---------- Чат ----------
 
     /** Мысли модели (блоки <think>...</think>) выводятся мелким серым текстом, как в других чатах. */
-    private fun renderAnswer(text: String): CharSequence {
+    private fun renderAnswer(rawText: String): CharSequence {
+        val text = rawText.replace(Regex("""(?iu)^\s*(?:(?:ах|ох|ой|эх|ah|oh|oops)[!,.…]+\s*)+"""), "")
         val sb = android.text.SpannableStringBuilder()
         val re = Regex("<(think|work_note)>([\\s\\S]*?)(?:</\\1>|$)")
         var last = 0
@@ -1629,7 +1658,7 @@ class MainActivity : AppCompatActivity() {
         fun element(key: String) = palette?.elements?.get(key)?.color
         val background = element("background") ?: palette?.background ?: color(R.color.dimobox_base)
         val surface = element("composer") ?: palette?.surface ?: color(R.color.dimobox_surface)
-        val accent = element("send") ?: palette?.accent
+        val accent = element("send") ?: palette?.accent ?: baseAccent()
         val media = palette?.media?.let { runCatching { ThemeStudio.validateMedia(it, video = true) }.getOrNull() }
         applyBackdrop(media)
         findViewById<View>(R.id.chatRoot).setBackgroundColor(if (activeBackdrop != null) android.graphics.Color.TRANSPARENT else background)
@@ -1644,7 +1673,7 @@ class MainActivity : AppCompatActivity() {
         val composer = findViewById<View>(R.id.composerCard)
         composer.backgroundTintList = palette?.let { android.content.res.ColorStateList.valueOf(surface) }
         val surfaceText = composerTextColor()
-        sendButton.backgroundTintList = accent?.let { android.content.res.ColorStateList.valueOf(it) }
+        sendButton.backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
         setSendState(stopping = busy)
         applyThemeIcon(sessionsButton, "sessions", R.drawable.ic_chat_history, toolbarText, palette)
         applyThemeIcon(newChatButton, "newChat", R.drawable.ic_chat_new, toolbarText, palette)
@@ -1735,6 +1764,7 @@ class MainActivity : AppCompatActivity() {
         val text = row.findViewById<TextView>(R.id.messageText)
         val fill = palette?.elements?.get(if (isUser) "user" else "assistant")?.color
             ?: palette?.let { if (isUser) it.accent else it.surface }
+            ?: if (isUser && usesBlueAccent()) 0xff233e62.toInt() else null
         if (isUser || fill != null) {
             bubble.setBackgroundResource(if (isUser) R.drawable.bg_bubble_user else R.drawable.bg_bubble_assistant)
         } else {
@@ -2069,6 +2099,7 @@ class MainActivity : AppCompatActivity() {
             statusText.text = getString(R.string.vision_one_image)
             return
         }
+        val hasAttachments = pendingAttachments.isNotEmpty()
         pendingAttachments.filter { !Attachments.isImagePath(it) }.forEach { path ->
             text += try { Attachments.textExcerpt(path) } catch (e: Exception) { "\n[Не удалось прочитать $path]" }
         }
@@ -2101,7 +2132,7 @@ class MainActivity : AppCompatActivity() {
         Thread {
             var error: String? = null
             WebTools.beginInternetAccess(webAllowed)
-            WebTools.beginToolPermissions(toolPermissions)
+            WebTools.beginToolPermissions(toolPermissions, session.id)
             val toolTrace = mutableListOf<String>()
             FileTools.beginChanges()
             try {
@@ -2183,7 +2214,7 @@ class MainActivity : AppCompatActivity() {
                             else -> structuredPrompt
                         }
                         val prompt = LocalModels.buildPrompt(messages, historySize, includeTools,
-                            template, useImage, instructions)
+                            template, useImage, instructions, hasAttachments)
                         try {
                             val ok = if (useImage && imagePath != null) {
                                 LlamaBridge.nativeGenerateImage(llmHandle, prompt, imagePath, maxTokens, tokenCallback)
@@ -2294,10 +2325,12 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun sendExactFraction(): Boolean {
+    private fun sendExactMath(): Boolean {
         if (pendingAttachments.isNotEmpty()) return false
         val text = inputText.text.toString().trim()
-        val spec = StudyTools.explicitFraction(text, getString(R.string.fractions_title)) ?: return false
+        val spec = StudyTools.explicitEquation(text, getString(R.string.equation_title))
+            ?: StudyTools.explicitGeometry(text, getString(R.string.geometry_title))
+            ?: StudyTools.explicitFraction(text, getString(R.string.fractions_title)) ?: return false
         val result = runCatching { StudyTools.render(this, spec.toString()) }
             .getOrElse { it.localizedMessage ?: getString(R.string.local_decode_failed) }
         val user = JSONObject().put("role", "user").put("content", text)
@@ -2324,10 +2357,14 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.apk_build_permissions, Toast.LENGTH_LONG).show()
             return
         }
+        buildAndroidProject("games/$id", "$id.apk")
+    }
+
+    private fun buildAndroidProject(path: String, filename: String) {
         runArtifactTask(R.string.apk_build_progress) {
-            val game = AndroidGameDev.open(applicationContext, id)
-            val apk = PhoneBuildTools.build(applicationContext, "games/$id", "$id.apk")
-            JSONObject().put("content", getString(R.string.apk_build_done, game.title))
+            if (path.startsWith("games/")) AndroidGameDev.open(applicationContext, path.substringAfter('/'))
+            val apk = PhoneBuildTools.build(applicationContext, path, filename)
+            JSONObject().put("content", getString(R.string.apk_project_done, apk.name))
                 .put("files", JSONArray(listOf(apk.absolutePath)))
         }
     }
@@ -2335,12 +2372,11 @@ class MainActivity : AppCompatActivity() {
     private fun sendSavedGameApk(): Boolean {
         if (pendingAttachments.isNotEmpty()) return false
         val text = inputText.text.toString().trim()
-        val ask = Regex("""(?iu)^(?:собери|скомпилируй|build|compile)\b.*\bapk\b""")
-        val plain = Regex("""(?iu)^(?:собери\s+(?:мне\s+)?apk|build\s+(?:an?\s+)?apk)(?:\s+(?:для\s+игры|for\s+(?:the\s+)?game))?[.!\s]*$""")
-        if (!ask.containsMatchIn(text) || !plain.matches(text)) return false
+        val plain = Regex("""(?iu)^(?:/build|(?:собери|скомпилируй)\s+(?:мне\s+)?(?:apk|проект|приложение|игру)|build\s+(?:an?\s+|the\s+)?(?:apk|project|app|game))(?:\s+(?:для\s+игры|for\s+(?:the\s+)?game))?[.!\s]*$""")
+        if (!plain.matches(text)) return false
         val game = (session.messages.length() - 1 downTo 0).asSequence()
             .mapNotNull { session.messages.optJSONObject(it) }
-            .firstOrNull { it.optString("kind") == "android_game" } ?: return false
+            .firstOrNull { it.optString("kind") == "android_game" }
         if (!session.agentTools.containsAll(listOf("files", "terminal"))) {
             Toast.makeText(this, R.string.apk_build_permissions, Toast.LENGTH_LONG).show()
             return true
@@ -2349,7 +2385,17 @@ class MainActivity : AppCompatActivity() {
         store.save()
         addBubble(text, true)
         inputText.text.clear()
-        buildGameApk(game.optString("gameId", AndroidGameDev.LEGACY_ID))
+        val gameRequest = text.contains("игр", true) || text.contains("game", true)
+        if (game != null && (gameRequest || !ProjectFolder.isSelected(this))) {
+            buildGameApk(game.optString("gameId", AndroidGameDev.LEGACY_ID))
+        } else if (ProjectFolder.isSelected(this)) {
+            buildAndroidProject("@selected", "app-debug.apk")
+        } else {
+            val message = getString(R.string.apk_select_project)
+            session.messages.put(JSONObject().put("role", "assistant").put("content", message))
+            store.save()
+            addBubble(message, false)
+        }
         return true
     }
 
@@ -2378,7 +2424,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun sendMessage() {
-        if (busy || sendSavedGameApk() || sendExactFraction() || sendGameStarter()) return
+        if (!busy && inputText.text.toString().trim() == "/sandbox") {
+            if ("terminal" !in session.agentTools) {
+                statusText.setText(R.string.apk_build_permissions)
+                return
+            }
+            val chatId = session.id
+            inputText.text.clear()
+            runArtifactTask(R.string.sandbox_checking) {
+                IsolatedWorkspace.execute(applicationContext, JSONObject().put("operation", "status"), chatId)
+                JSONObject().put("content", getString(R.string.sandbox_ready))
+            }
+            return
+        }
+        if (busy || sendSavedGameApk() || sendExactMath() || sendGameStarter()) return
         if (localMode) {
             sendLocalMessage()
             return
@@ -2392,6 +2451,7 @@ class MainActivity : AppCompatActivity() {
         if (text.isEmpty() && pendingAttachments.isEmpty()) return
 
         // Вложения: фото — в images[], файлы — текстом в сообщение.
+        val hasAttachments = pendingAttachments.isNotEmpty()
         val imagePaths = pendingAttachments.filter { Attachments.isImagePath(it) }
         pendingAttachments.filter { !Attachments.isImagePath(it) }.forEach { path ->
             text += try { Attachments.textExcerpt(path) } catch (e: Exception) { "\n[Не удалось прочитать $path]" }
@@ -2433,7 +2493,7 @@ class MainActivity : AppCompatActivity() {
         Thread {
             var error: String? = null
             WebTools.beginInternetAccess(webAllowed)
-            WebTools.beginToolPermissions(toolPermissions)
+            WebTools.beginToolPermissions(toolPermissions, session.id)
             val toolTrace = mutableListOf<String>()
             FileTools.beginChanges()
             try {
@@ -2446,9 +2506,17 @@ class MainActivity : AppCompatActivity() {
                             "\n\n" + OllamaApi.agentInstructions() + PluginTools.systemPromptAdditions()
                     )
                 )
+                if (!hasAttachments) {
+                    val system = requestMessages.getJSONObject(0)
+                    system.put("content", system.getString("content") + "\n\n" + Attachments.NO_CURRENT_FILES)
+                }
                 for (m in history) {
                     val role = m.optString("role")
                     if (role != "user" && role != "assistant") continue
+                    if (m !== history.last()) {
+                        requestMessages.put(JSONObject().put("role", role).put("content", m.optString("content")))
+                        continue
+                    }
                     requestMessages.put(try { Attachments.toApiMessage(m) } catch (e: Exception) {
                         JSONObject().put("role", role).put("content", m.optString("content"))
                     })

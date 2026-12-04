@@ -33,12 +33,15 @@ object PhoneBuildTools {
     }
 
     fun build(context: Context, path: String, requestedName: String): File {
-        val project = FileTools.project(path)
         val name = requestedName.ifBlank { "app-debug.apk" }
         require(namePattern.matches(name)) { "Use an APK name such as MyApp.apk." }
         requireTermux(context)
         val staging = File(context.cacheDir, "apk-${UUID.randomUUID()}").apply { check(mkdir()) }
         try {
+            val project = if (path == "@selected") File(staging, "selected").apply {
+                check(mkdir())
+                ProjectFolder.copyJavaProject(context, this)
+            }.canonicalFile else FileTools.project(path)
             val archive = File(staging, "source.zip")
             if (File(project, "game.json").isFile || project.name == AndroidGameDev.LEGACY_ID && File(project,"index.html").isFile) {
                 val game = AndroidGameDev.open(context, project.name)
@@ -46,7 +49,7 @@ object PhoneBuildTools {
                 archive.outputStream().use { AndroidGameDev.export(game, it) }
             } else {
                 require(File(project, "AndroidManifest.xml").isFile && File(project, "src").isDirectory) {
-                    "This on-device builder requires a Java Android project or a Dimobox game."
+                    context.getString(R.string.apk_java_project_required)
                 }
                 archive.outputStream().use { file ->
                     ZipOutputStream(file).use { zip ->
@@ -122,7 +125,9 @@ object PhoneBuildTools {
 
     private fun termux(context: Context, command: String, timeout: Long): String {
         val result = TermuxBridge.execute(context, command, timeout)
-        check(result.lineSequence().firstOrNull() == "[termux] exit=0") { result.takeLast(2500) }
+        check(result.lineSequence().firstOrNull() == "[termux] exit=0") {
+            if (result.length <= 2400) result else result.take(180) + "\n…\n" + result.takeLast(2100)
+        }
         return result
     }
 

@@ -507,12 +507,13 @@ object LocalModels {
      */
     fun buildPrompt(messages: JSONArray, maxMessages: Int = 12, toolsEnabled: Boolean = false,
                     template: String = TEMPLATE_CHATML, withImage: Boolean = false,
-                    instructions: String? = null): String {
-        val system = instructions ?: buildString {
+                    instructions: String? = null, hasAttachments: Boolean = withImage): String {
+        val base = instructions ?: buildString {
             append(if (withImage) IMAGE_ASSISTANT else "You are Dimobox. Answer in the user’s language.")
             if (toolsEnabled) append("\n\n").append(OllamaApi.agentInstructions())
             if (!withImage) append(PluginTools.systemPromptAdditions())
         }
+        val system = if (hasAttachments) base else "$base\n\n${Attachments.NO_CURRENT_FILES}"
         var start = maxOf(0, messages.length() - maxMessages)
         // Начинаем с сообщения пользователя: иначе первый ход будет репликой ассистента.
         while (start < messages.length() - 1 && messages.getJSONObject(start).optString("role") !in

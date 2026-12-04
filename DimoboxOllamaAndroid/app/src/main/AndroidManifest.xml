@@ -54,6 +54,8 @@
         <receiver
             android:name=".TermuxResultReceiver"
             android:exported="false" />
+        <service android:name=".IsolatedWorkspaceService" android:exported="false"
+            android:isolatedProcess="true" />
 
         <service android:name=".AgentKeyboardService" android:exported="true"
             android:permission="android.permission.BIND_INPUT_METHOD"

@@ -1,6 +1,29 @@
 ﻿$script:StudyRequestPattern='(?i)дроб|уравнени|вектор|черт[её]ж|диаграм|таблиц|рисунок|нарисуй|сочинени|доклад|презентаци|эйлер|essay|report|presentation|euler|разбор.{0,30}предложени|синтаксическ|fraction|equation|vector|geometry|diagram|chart|table|drawing|sentence.{0,20}(parse|analysis)'
 $script:StudyInstructions='Return study artifacts in a single fenced dimobox-study JSON block. Include kind and title. table: rows as arrays of cells, the first row is headings; chart: matching labels and values arrays and style bar,line,pie; geometry: points as [x,y] pairs for a closed polygon, optional labels; drawing: paths as arrays of [x,y] pairs; fraction: a,b as strings such as 2/3 and op +,-,*,/; equation: solve ax+b=c, fields a,b,c as integer or fraction strings; vector: a,b arrays of 2 or 3 integer or fraction coordinates and op +,-,dot; sentence: words in original order, marks (subject,predicate,modifier,object,adverb,none), and links as objects from,to,label with the question above the arrow, zero-based indices. euler: sets as 2 or 3 set names (overlapping circles). document for essays/reports and slides for presentations: sections as objects heading,text; all sections must have real text. Use any attached plan as the source for sections. Copy all given inputs. Leave unsupported or unclear questions as ordinary text. The application calculates the result.'
 
+function Get-ExplicitStudyEquation([string]$Text) {
+    $pattern='(?i)^(?:(?:реши(?:те)?\s+уравнение|solve(?:\s+the\s+equation)?)\s*[:：]?\s*)?([+-]?\s*(?:\d{1,12}(?:/\d{1,12})?)?)\s*[xх](?:\s*([+-])\s*(\d{1,12}(?:/\d{1,12})?))?\s*=\s*([+-]?\s*\d{1,12}(?:/\d{1,12})?)\s*[.!?]?$'
+    $equation=[regex]::Match($Text.Trim().Replace('−','-'),$pattern)
+    if(!$equation.Success){return}
+    $a=$equation.Groups[1].Value -replace '\s',''
+    if($a -in @('','+')){$a='1'}elseif($a -eq '-'){$a='-1'}
+    $b=if($equation.Groups[3].Success){$equation.Groups[2].Value+$equation.Groups[3].Value}else{'0'}
+    return @{kind='equation';title=(L 'Линейное уравнение' 'Linear equation');a=$a;b=$b;c=($equation.Groups[4].Value -replace '\s','')}
+}
+
+function Get-ExplicitStudyGeometry([string]$Text) {
+    if($Text -notmatch '(?i)черт[её]ж|нарисуй|треугольник|многоугольник|geometry|diagram|draw|triangle|polygon'){return}
+    $matchesFound=[regex]::Matches($Text,'(?i)(?<![\p{L}\p{N}])([\p{L}][\p{L}\p{N}]{0,5})\s*\(\s*([+-]?\d+(?:\.\d+)?)\s*[,;]\s*([+-]?\d+(?:\.\d+)?)\s*\)')
+    if($matchesFound.Count -lt 3 -or $matchesFound.Count -gt 20){return}
+    $labels=@($matchesFound | ForEach-Object {$_.Groups[1].Value})
+    if(@($labels | Sort-Object -Unique).Count -ne $labels.Count){return}
+    $points=@(foreach($point in $matchesFound){
+        ,@([double]::Parse($point.Groups[2].Value,[Globalization.CultureInfo]::InvariantCulture),
+           [double]::Parse($point.Groups[3].Value,[Globalization.CultureInfo]::InvariantCulture))
+    })
+    return @{kind='geometry';title=(L 'Чертёж по координатам' 'Coordinate drawing');points=$points;labels=$labels}
+}
+
 function New-StudyFraction([System.Numerics.BigInteger]$N,[System.Numerics.BigInteger]$D) {
     if ($D.IsZero) { throw 'Denominator cannot be zero.' }
     $g = [System.Numerics.BigInteger]::GreatestCommonDivisor($N,$D)
@@ -157,7 +180,10 @@ function New-StudyDocument($Data,[string]$Directory,[string]$ImagePath) {
                     Write-StudyText $g $ink $normal ([string]$Data.values[$i]) ($x+6) ([math]::Max(75,$bar-26)) $width
                 }
             }
-            'geometry' {Draw-StudyPaths $g $pen $ink $normal (,@($Data.points)) $true $Data.labels}
+            'geometry' {
+                if($Data.points){$points=$Data.points}else{$points=$Data.geometry}
+                Draw-StudyPaths $g $pen $ink $normal (,@($points)) $true $Data.labels
+            }
             'drawing' {Draw-StudyPaths $g $pen $ink $normal $Data.paths $false $null}
             'sentence' {
                 $words=@($Data.words);$links=@($Data.links)

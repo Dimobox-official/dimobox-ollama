@@ -19,8 +19,13 @@ object WebTools {
     private val internet = ThreadLocal<Boolean>()
     fun beginInternetAccess(allowed: Boolean) { internet.set(allowed) }
     private val toolPermissions = ThreadLocal<Set<String>>()
-    fun beginToolPermissions(permissions: Set<String>) { toolPermissions.set(permissions) }
-    fun endInternetAccess() { internet.remove(); toolPermissions.remove() }
+    private val chatScope = ThreadLocal<String>()
+    fun beginToolPermissions(permissions: Set<String>, chatId: String) {
+        toolPermissions.set(permissions)
+        chatScope.set(chatId)
+    }
+    fun endInternetAccess() { internet.remove(); toolPermissions.remove(); chatScope.remove() }
+    fun chatId(): String = chatScope.get().orEmpty()
     private fun isAllowed(name: String): Boolean {
         val category = when {
             name.startsWith("fs_") -> "files"

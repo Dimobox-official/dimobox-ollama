@@ -5,7 +5,8 @@
     <color name="dimobox_input">#FF303030</color>
     <color name="dimobox_text">#FFF0F0F0</color>
     <color name="dimobox_muted">#FFABABAB</color>
-    <color name="dimobox_accent">#FFFFA469</color>
+    <color name="dimobox_accent">#FFFF994C</color>
+    <color name="dimobox_accent_blue">#FF5799FF</color>
     <color name="dimobox_accent_dark">#FF686868</color>
     <color name="dimobox_user_bubble">#FF303030</color>
     <color name="dimobox_assistant_bubble">#FF242424</color>

@@ -12,6 +12,7 @@ import java.io.FileOutputStream
 
 /** Вложения сообщений: фото (base64 для vision-моделей) и текстовые файлы. */
 object Attachments {
+    const val NO_CURRENT_FILES = "The latest user turn has no attachments. Files in earlier turns, project context, or tool results are not new attachments. Never claim a file was attached unless it is in the current turn."
 
     private const val MAX_IMAGE_DIM = 1280
     private const val MAX_TEXT = 1_000_000

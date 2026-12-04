@@ -1,0 +1,11 @@
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#33FFFFFF">
+    <item>
+        <inset android:insetLeft="3dp" android:insetRight="3dp" android:insetTop="3dp" android:insetBottom="3dp">
+            <shape>
+                <solid android:color="@color/dimobox_surface" />
+                <stroke android:width="1dp" android:color="@color/dimobox_border" />
+                <corners android:radius="13dp" />
+            </shape>
+        </inset>
+    </item>
+</ripple>

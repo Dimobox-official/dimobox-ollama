@@ -76,7 +76,9 @@ object OllamaApi {
         val browser = if (WebTools.toolAvailable("browser_open")) "available" else "disabled: enable Internet in this chat"
         val phone = if (WebTools.toolAvailable("phone_screen")) "available" else
             "disabled: check Agent permissions and Android Accessibility > Dimobox Autopilot"
-        return "Browser: $browser. Phone autopilot: $phone. Use available tools when the user requests an action. " +
+        val build = if (WebTools.toolAvailable("android_build_apk"))
+            "To build an Android app use android_build_apk with path @selected or a known workspace project. Report real tool results. " else ""
+        return "Browser: $browser. Phone autopilot: $phone. Use available tools when the user requests an action. " + build +
             "For a textual tool call output only <tool_call>{\"name\":\"browser_open\",\"arguments\":{\"url\":\"https://example.com\"}}</tool_call> " +
             "with the required tool and its arguments. Available tools: $signatures."
     }
@@ -115,7 +117,7 @@ object OllamaApi {
         .put(tool("fs_project_save", "Save an existing workspace file or APK to the user-authorized project folder. Use a relative destination, e.g. builds/MyApp.apk.",
             JSONObject().put("source", JSONObject().put("type", "string")).put("destination", JSONObject().put("type", "string")), "source"))
         .put(tool("android_build_apk", "Build, sign and attach a Java Android APK from an existing workspace project or Dimobox game.",
-            JSONObject().put("path", JSONObject().put("type", "string").put("description", "Project directory, e.g. games/maze-space-abcd"))
+            JSONObject().put("path", JSONObject().put("type", "string").put("description", "@selected for the chosen Android folder, or workspace directory like games/maze-space-abcd"))
                 .put("filename", JSONObject().put("type", "string").put("description", "Optional output name ending in .apk")), "path"))
         .put(tool("github_prepare_release", "Prepare a GitHub Release from an existing artifact. Use only on request, and let the user confirm in chat.",
             JSONObject().put("path", JSONObject().put("type", "string").put("description", "Workspace or built APK path"))
@@ -123,6 +125,10 @@ object OllamaApi {
                 .put("tag", JSONObject().put("type", "string").put("description", "Release tag, e.g. v1.0.0")), "path", "repo", "tag"))
         .put(tool("shell_environment", "Inspect Android, Termux, Ubuntu and developer tool availability before running commands.",
             JSONObject()))
+        .put(tool("shell_isolated_workspace", "Use a temporary Android process with no app permissions to store or inspect scratch text files. Separate from Termux. Operations: status, list, write, read, reset.",
+            JSONObject().put("operation", JSONObject().put("type", "string"))
+                .put("path", JSONObject().put("type", "string"))
+                .put("text", JSONObject().put("type", "string")), "operation"))
         .put(tool("shell_exec", "Run one command in the selected Android development environment. Check shell_environment first when unsure. Android uses the Dimobox workspace, Termux and Ubuntu use their own home directories.",
             JSONObject().put("command", JSONObject().put("type", "string").put("description", "Shell command line"))
                 .put("backend", JSONObject().put("type", "string").put("description", "auto, android, termux or ubuntu"))

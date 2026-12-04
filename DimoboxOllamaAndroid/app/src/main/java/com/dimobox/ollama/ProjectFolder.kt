@@ -13,6 +13,44 @@ object ProjectFolder {
     private data class Entry(val uri: Uri, val name: String, val mime: String)
 
     private fun prefs(context: Context) = context.getSharedPreferences("dimobox", Context.MODE_PRIVATE)
+    fun isSelected(context: Context) = prefs(context).contains(KEY)
+
+    fun copyJavaProject(context: Context, destination: File) {
+        val entries = children(context, root(context))
+        require(entries.any { it.name == "AndroidManifest.xml" && it.mime != Document.MIME_TYPE_DIR } &&
+            entries.any { it.name == "src" && it.mime == Document.MIME_TYPE_DIR }) {
+            context.getString(R.string.apk_java_project_required)
+        }
+        var count = 0
+        var size = 0L
+        fun copy(entry: Entry, folder: File, depth: Int) {
+            require(parts(entry.name).size == 1 && depth <= 16 && ++count <= 5000) {
+                context.getString(R.string.apk_project_size)
+            }
+            val target = File(folder, entry.name)
+            require(!target.exists()) { "Duplicate project entry: ${entry.name}" }
+            if (entry.mime == Document.MIME_TYPE_DIR) {
+                check(target.mkdir())
+                children(context, entry).forEach { copy(it, target, depth + 1) }
+            } else {
+                val input = context.contentResolver.openInputStream(entry.uri) ?: error("Cannot read ${entry.name}")
+                input.use { stream ->
+                    target.outputStream().use { out ->
+                        val buffer = ByteArray(32 * 1024)
+                        while (true) {
+                            val bytes = stream.read(buffer)
+                            if (bytes < 0) break
+                            size += bytes
+                            require(size <= 256L * 1024 * 1024) { context.getString(R.string.apk_project_size) }
+                            out.write(buffer, 0, bytes)
+                        }
+                    }
+                }
+            }
+        }
+        entries.filter { it.name in listOf("AndroidManifest.xml", "assets", "src", "res", "libs") }
+            .forEach { copy(it, destination, 0) }
+    }
 
     fun grant(context: Context, uri: Uri) {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
