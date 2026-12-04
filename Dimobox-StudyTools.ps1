@@ -11,6 +11,23 @@ function Get-ExplicitStudyEquation([string]$Text) {
     return @{kind='equation';title=(L 'Линейное уравнение' 'Linear equation');a=$a;b=$b;c=($equation.Groups[4].Value -replace '\s','')}
 }
 
+function Get-ExplicitStudyParabola([string]$Text) {
+    $expression=$Text.ToLowerInvariant().Replace('²','^2').Replace('−','-').Replace('х','x').Replace('у','y') -replace '\s',''
+    $match=[regex]::Match($expression,'y=([+-]?(?:\d{1,5}(?:[.,]\d{1,6})?)?)\*?x\^2(?:([+-](?:\d{1,5}(?:[.,]\d{1,6})?)?)\*?x)?([+-]\d{1,5}(?:[.,]\d{1,6})?)?(?=[.!?;]?$)')
+    if(!$match.Success){return}
+    $a,$b,$c=@(foreach($i in 1..3){
+        $part=$match.Groups[$i].Value.Replace(',','.')
+        if(!$part){if($i -eq 1){1.0}else{0.0}}
+        elseif($part -eq '+'){1.0}elseif($part -eq '-'){-1.0}
+        else{[double]::Parse($part,[Globalization.CultureInfo]::InvariantCulture)}
+    })
+    if($a -eq 0){return}
+    $vertex=-$b/(2*$a)
+    $height=$a*$vertex*$vertex+$b*$vertex+$c
+    $points=@(foreach($i in -26..26){$x=$vertex+$i/5.0; ,@($x,($a*$x*$x+$b*$x+$c))})
+    @{kind='drawing'; title=$match.Value; paths=(,$points); axes=$true; caption=(L 'Вершина' 'Vertex') + (' ({0:0.######}; {1:0.######})' -f $vertex,$height)}
+}
+
 function Get-ExplicitStudyGeometry([string]$Text) {
     if($Text -notmatch '(?i)черт[её]ж|нарисуй|треугольник|многоугольник|geometry|diagram|draw|triangle|polygon'){return}
     $matchesFound=[regex]::Matches($Text,'(?i)(?<![\p{L}\p{N}])([\p{L}][\p{L}\p{N}]{0,5})\s*\(\s*([+-]?\d+(?:\.\d+)?)\s*[,;]\s*([+-]?\d+(?:\.\d+)?)\s*\)')
@@ -63,7 +80,7 @@ function Write-StudyText($Graphics,$Brush,$Font,[string]$Text,[int]$X,[int]$Y,[i
         $Graphics.DrawString($Text,$Font,$Brush,[Drawing.RectangleF]::new($X,$Y,$Width,54),$format)
     } finally { $format.Dispose() }
 }
-function Draw-StudyPaths($Graphics,$Pen,$Ink,$Font,$Paths,[bool]$Closed,$Labels,[int]$Top=105,[int]$Bottom=500) {
+function Draw-StudyPaths($Graphics,$Pen,$Ink,$Font,$Paths,[bool]$Closed,$Labels,[int]$Top=105,[int]$Bottom=500,[bool]$Axes=$false) {
     if ($Paths.Count -lt 1 -or $Paths.Count -gt 16) { throw 'Use 1–16 paths.' }
     $lines=@(foreach($path in $Paths) {
         if ($path.Count -lt (2+[int]$Closed) -or $path.Count -gt 64) { throw 'Invalid number of points.' }
@@ -75,6 +92,23 @@ function Draw-StudyPaths($Graphics,$Pen,$Ink,$Font,$Paths,[bool]$Closed,$Labels,
     $dx=$mx.Maximum-$mx.Minimum;$dy=$my.Maximum-$my.Minimum
     if ($dx -eq 0 -and $dy -eq 0){throw 'Points must not all coincide.'}
     $scale=[math]::Min($(if($dx){720/$dx}else{[double]::MaxValue}),$(if($dy){($Bottom-$Top)/$dy}else{[double]::MaxValue}))
+    if($Axes){
+        $left=450-$dx*$scale/2
+        $floor=$Bottom-($Bottom-$Top-$dy*$scale)/2
+        $zeroX=$left-$mx.Minimum*$scale
+        $zeroY=$floor+$my.Minimum*$scale
+        $axis=[Drawing.Pen]::new([Drawing.Color]::FromArgb(136,148,165),1.5)
+        try{
+            if($zeroY -ge $Top -and $zeroY -le $Bottom){
+                $Graphics.DrawLine($axis,72,[float]$zeroY,828,[float]$zeroY)
+                Write-StudyText $Graphics $Ink $Font 'x' 835 ($zeroY-16) 30
+            }
+            if($zeroX -ge 72 -and $zeroX -le 828){
+                $Graphics.DrawLine($axis,[float]$zeroX,$Top,[float]$zeroX,$Bottom)
+                Write-StudyText $Graphics $Ink $Font 'y' ($zeroX+7) ($Top-23) 30
+            }
+        }finally{$axis.Dispose()}
+    }
     foreach($line in $lines){
         $projected=@(foreach($point in $line){
             [Drawing.PointF]::new((450-$dx*$scale/2+($point.X-$mx.Minimum)*$scale),
@@ -184,7 +218,10 @@ function New-StudyDocument($Data,[string]$Directory,[string]$ImagePath) {
                 if($Data.points){$points=$Data.points}else{$points=$Data.geometry}
                 Draw-StudyPaths $g $pen $ink $normal (,@($points)) $true $Data.labels
             }
-            'drawing' {Draw-StudyPaths $g $pen $ink $normal $Data.paths $false $null}
+            'drawing' {
+                Draw-StudyPaths $g $pen $ink $normal $Data.paths $false $null -Axes ([bool]$Data.axes)
+                if($Data.caption){$result=[string]$Data.caption}
+            }
             'sentence' {
                 $words=@($Data.words);$links=@($Data.links)
                 if($words.Count -notin (2..12) -or $links.Count -gt 11){throw 'Use 2–12 words and at most 11 links.'}

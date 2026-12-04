@@ -54,7 +54,11 @@ object ProjectFolder {
 
     fun grant(context: Context, uri: Uri) {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        context.contentResolver.takePersistableUriPermission(uri, flags)
+        try {
+            context.contentResolver.takePersistableUriPermission(uri, flags)
+        } catch (_: SecurityException) {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
         val old = prefs(context).getString(KEY, null)
         prefs(context).edit().putString(KEY, uri.toString()).apply()
         if (old != null && old != uri.toString()) {
@@ -116,6 +120,71 @@ object ProjectFolder {
             val text = CharArray(32_000)
             val count = reader.read(text)
             if (count < 0) "" else String(text, 0, count)
+        }
+    }
+
+    private val textual = setOf("txt", "md", "csv", "json", "xml", "html", "css", "js", "ts", "tsx",
+        "jsx", "kt", "java", "kts", "gradle", "py", "ps1", "yaml", "yml", "cs", "cpp", "h", "c",
+        "go", "rs", "toml", "sql", "ini", "cfg", "sh", "rb", "php", "swift")
+    private val ignore = setOf(".git", ".idea", ".gradle", "build", "dist", "node_modules", "obj", "bin")
+    private fun isText(name: String): Boolean {
+        val lower = name.lowercase()
+        return lower.substringAfterLast('.', "") in textual &&
+            !Regex("""(^\.env(?:\.|$)|(?:secret|credential|password|token)s?\.[^.]+$)""").containsMatchIn(lower)
+    }
+
+    fun projectContext(context: Context, question: String): String {
+        if (!isSelected(context) ||
+            !Regex("""(?iu)проект|исходник|репозитори|файл|код|сборк|папк|project|source|repository|code|files?|folder|\.[a-z][a-z0-9]{0,8}\b""")
+                .containsMatchIn(question)) return ""
+        val folders = ArrayDeque<Pair<Entry, String>>()
+        folders.add(root(context) to "")
+        val files = mutableListOf<Pair<Entry, String>>()
+        var scanned = 0
+        while (folders.isNotEmpty() && scanned < 300 && files.size < 60) {
+            val (dir, prefix) = folders.removeFirst()
+            for (entry in children(context, dir)) {
+                if (++scanned > 300 || files.size >= 60) break
+                val path = prefix + entry.name
+                if (entry.mime == Document.MIME_TYPE_DIR) {
+                    if (entry.name !in ignore && !entry.name.startsWith('.') && prefix.count { it == '/' } < 4) {
+                        folders.add(entry to (path + "/"))
+                    }
+                } else if (isText(entry.name)) files.add(entry to path)
+            }
+        }
+        if (files.isEmpty()) return ""
+        val candidates = files.filter { (entry, _) ->
+            question.contains(entry.name, ignoreCase = true) ||
+                entry.name.lowercase() in listOf("readme.md", "package.json", "build.gradle", "settings.gradle")
+        }.sortedByDescending { (entry, _) -> question.contains(entry.name, ignoreCase = true) }.take(3)
+        return buildString {
+            append(files.joinToString("\n") { it.second }.take(2200))
+            for ((entry, path) in candidates) {
+                val text = runCatching { readText(context, entry, 1000) }.getOrNull() ?: continue
+                append("\n\n").append(path).append("\n").append(text)
+            }
+        }
+    }
+
+    fun readProjectText(context: Context, path: String): String {
+        val entry = walk(context, parts(path), false)
+        require(isText(entry.name)) { context.getString(R.string.project_text_only) }
+        return readText(context, entry, 12000)
+    }
+
+    private fun readText(context: Context, entry: Entry, limit: Int): String {
+        require(entry.mime != Document.MIME_TYPE_DIR)
+        val input = context.contentResolver.openInputStream(entry.uri) ?: error("Cannot open " + entry.name)
+        return input.bufferedReader().use { reader ->
+            val text = CharArray(limit)
+            var length = 0
+            while (length < text.size) {
+                val count = reader.read(text, length, text.size - length)
+                if (count <= 0) break
+                length += count
+            }
+            String(text, 0, length)
         }
     }
 

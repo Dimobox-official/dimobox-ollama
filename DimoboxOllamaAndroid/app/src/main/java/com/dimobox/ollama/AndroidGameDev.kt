@@ -1,6 +1,7 @@
 package com.dimobox.ollama
 
 import android.content.Context
+import android.util.AtomicFile
 import org.json.JSONObject
 import java.io.File
 import java.io.OutputStream
@@ -105,9 +106,19 @@ object AndroidGameDev {
         val dir = File(folder(context), id)
         if (id == LEGACY_ID) {
             val file = File(dir, "index.html")
-            if (!file.isFile) {
+            val bundled = context.assets.open("neon-track.html").use { it.readBytes() }
+            val cache = AtomicFile(file)
+            val current = if (file.isFile) runCatching { cache.readFully() }.getOrNull() else null
+            if (current == null || !current.contentEquals(bundled)) {
                 check(dir.isDirectory || dir.mkdirs())
-                context.assets.open("neon-track.html").use { input -> file.outputStream().use { input.copyTo(it) } }
+                val stream = cache.startWrite()
+                try {
+                    stream.write(bundled)
+                    cache.finishWrite(stream)
+                } catch (e: Exception) {
+                    cache.failWrite(stream)
+                    throw e
+                }
             }
             return Project(id, context.getString(R.string.game_legacy_title), file)
         }

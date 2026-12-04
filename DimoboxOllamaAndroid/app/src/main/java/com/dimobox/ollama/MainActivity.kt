@@ -130,6 +130,8 @@ class MainActivity : AppCompatActivity() {
 
     // Локальный режим (llama.cpp на процессоре телефона)
     private var llmHandle: Long = 0
+    private var loadedContextSize = 0
+    @Volatile private var imageConnection: java.net.HttpURLConnection? = null
     private var visionReady: Boolean = false
     private var localMode: Boolean
         get() = prefs.getBoolean("local_mode", false)
@@ -501,11 +503,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
         heading(workspace, R.string.workspace_panel)
+        button(workspace, getString(R.string.link_pc)) { showPcLink() }
         button(workspace, getString(R.string.agent_permissions)) { if (!busy) showAgentPermissions() }
         button(workspace, getString(R.string.quick_actions)) { quickActionUi.show() }
         button(workspace, getString(R.string.plugin_store)) { showPluginStore() }
         button(workspace, getString(R.string.games_button)) { startActivity(Intent(this, GameActivity::class.java)) }
         button(workspace, getString(R.string.project_folder)) { openProjectFolder.launch(null) }
+        button(workspace, getString(R.string.project_files)) {
+            if (!busy && inputText.text.isBlank() && pendingAttachments.isEmpty()) {
+                inputText.setText("/project-files")
+                sendProjectCommand()
+            }
+        }
         button(workspace, getString(R.string.terminal_button)) { startActivity(Intent(this, TerminalActivity::class.java)) }
     }
 
@@ -530,6 +539,7 @@ class MainActivity : AppCompatActivity() {
             if (role != "user" && role != "assistant") continue
             val images = m.optJSONArray("images")
             val imagePath = if (images != null && images.length() > 0) images.getString(0) else null
+            if (m.optBoolean("tool_turn")) continue
             val displayText = if (role == "assistant") LocalModels.stripToolMarkup(m.optString("content")) else m.optString("content")
             if (role == "assistant" && LocalModels.parseToolCall(m.optString("content")) != null) continue
             val bubble = addBubble(displayText, role == "user", imagePath)
@@ -602,6 +612,77 @@ class MainActivity : AppCompatActivity() {
                     androidx.core.os.LocaleListCompat.forLanguageTags(tags[index])
                 )
             }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showPcLink() {
+        if (busy) return
+        val current = runCatching { java.net.URI(serverUrl) }.getOrNull()
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = (20 * resources.displayMetrics.density).toInt()
+            setPadding(padding, padding, padding, padding / 2)
+        }
+        fun field(label: Int, initial: String, kind: Int): EditText {
+            val input = EditText(this).apply {
+                id = View.generateViewId()
+                setSingleLine()
+                inputType = kind
+                setText(initial)
+            }
+            form.addView(TextView(this).apply { setText(label); labelFor = input.id })
+            form.addView(input)
+            return input
+        }
+        form.addView(TextView(this).apply { setText(R.string.link_pc_help) })
+        val host = field(R.string.link_pc_host, if (serverUrl == DEFAULT_SERVER) "" else current?.host.orEmpty(),
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI)
+        host.hint = "192.168.1.34"
+        val port = field(R.string.link_pc_port, (current?.port?.takeIf { it > 0 } ?: 11434).toString(),
+            android.text.InputType.TYPE_CLASS_NUMBER)
+        val state = TextView(this)
+        form.addView(state)
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.link_pc)
+            .setView(ScrollView(this).apply { addView(form) })
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.link_pc_connect, null).create()
+        dialog.setOnShowListener {
+            val connect = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            connect.setOnClickListener {
+                val value = host.text.toString().trim()
+                val rawPort = port.text.toString().toIntOrNull()
+                val address = runCatching {
+                    val full = if ("://" in value) java.net.URI(value) else null
+                    val scheme = full?.scheme?.lowercase() ?: current?.scheme?.takeIf { value == current.host } ?: "http"
+                    val name = if (full != null) full.host else value
+                    val selectedPort = full?.port?.takeIf { it > 0 } ?: rawPort
+                    require(scheme in listOf("http", "https") && !name.isNullOrBlank() && selectedPort != null && selectedPort in 1..65535)
+                    require(full?.userInfo == null && full?.query == null && full?.fragment == null &&
+                        full?.path.orEmpty() in listOf("", "/"))
+                    val uri = java.net.URI(scheme, null, name, requireNotNull(selectedPort), null, null, null)
+                    require(uri.host != null && '/' !in name && '@' !in name)
+                    uri.toASCIIString()
+                }.getOrElse { host.error = getString(R.string.link_pc_invalid); return@setOnClickListener }
+                connect.isEnabled = false
+                state.setText(R.string.link_pc_checking)
+                Thread {
+                    val result = runCatching { OllamaApi.fetchModels(address) }
+                    ui.post {
+                        if (!dialog.isShowing || isFinishing || isDestroyed) return@post
+                        connect.isEnabled = true
+                        result.onSuccess { models ->
+                            serverUrl = address
+                            localMode = false
+                            refreshModeUi()
+                            modelSpinner.adapter = null
+                            applyModels(models)
+                            if (models.isNotEmpty()) statusText.setText(R.string.link_pc_connected)
+                            dialog.dismiss()
+                        }.onFailure { state.setText(R.string.link_pc_failed) }
+                    }
+                }.start()
+            }
+        }
+        dialog.show()
     }
 
     private fun showSettings() {
@@ -737,7 +818,8 @@ class MainActivity : AppCompatActivity() {
             setText(R.string.download_vision)
             setOnClickListener { showVisionModelChoices() }
         }
-        section(R.string.settings_section_models, input, localCheck, localInfo, downloadButton, vision)
+        val pairPc = Button(this).apply { setText(R.string.link_pc) }
+        section(R.string.settings_section_models, pairPc, input, localCheck, localInfo, downloadButton, vision)
         section(R.string.settings_section_appearance, appearance, language)
         section(R.string.settings_section_access, permissions, quickPermissions, autopilotInfo, autopilotButton, keyboard)
         section(R.string.workspace_panel, project, pluginsButton, storeButton, games, terminalButton, adbButton)
@@ -763,6 +845,7 @@ class MainActivity : AppCompatActivity() {
             .setOnDismissListener { autopilotLabel = null }
             .show()
         dialog.window?.setBackgroundDrawableResource(R.drawable.bg_chat_composer)
+        pairPc.setOnClickListener { dialog.dismiss(); showPcLink() }
     }
 
     private var autopilotLabel: TextView? = null
@@ -1607,25 +1690,11 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- Чат ----------
 
-    /** Мысли модели (блоки <think>...</think>) выводятся мелким серым текстом, как в других чатах. */
     private fun renderAnswer(rawText: String): CharSequence {
         val text = rawText.replace(Regex("""(?iu)^\s*(?:(?:ах|ох|ой|эх|ah|oh|oops)[!,.…]+\s*)+"""), "")
         val sb = android.text.SpannableStringBuilder()
-        val re = Regex("<(think|work_note)>([\\s\\S]*?)(?:</\\1>|$)")
-        var last = 0
-        for (m in re.findAll(text)) {
-            sb.append(text.substring(last, m.range.first))
-            val thought = m.groupValues[2].trim()
-            if (thought.isNotEmpty()) {
-                val start = sb.length
-                sb.append(thought)
-                sb.setSpan(android.text.style.ForegroundColorSpan(ContextCompat.getColor(this, R.color.dimobox_muted)), start, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.setSpan(android.text.style.RelativeSizeSpan(0.8f), start, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.append("\n\n")
-            }
-            last = m.range.last + 1
-        }
-        sb.append(text.substring(last))
+        val hidden = Regex("<(think|work_note)>([\\s\\S]*?)(?:</\\1>|$)", RegexOption.IGNORE_CASE)
+        sb.append(hidden.replace(text, "").trim())
         for (match in Regex("""https://[^\s<>"\]]+""", RegexOption.IGNORE_CASE).findAll(sb.toString())) {
             val url = match.value.trimEnd('.', ',', ';', '!', ')', '`')
             val start = match.range.first
@@ -1644,7 +1713,7 @@ class MainActivity : AppCompatActivity() {
         if (tools.isEmpty() && changes.isEmpty()) return@buildString
         append("\n\n<work_note>")
         if (tools.isNotEmpty()) append(getString(R.string.work_summary))
-            .append(": ").append(tools.distinct().joinToString(" → "))
+            .append(":\n").append(tools.mapIndexed { index, tool -> "${index + 1}. $tool" }.joinToString("\n"))
         if (changes.isNotEmpty()) {
             if (tools.isNotEmpty()) append("\n\n")
             append(getString(R.string.file_changes)).append(":\n").append(changes.joinToString("\n"))
@@ -1798,6 +1867,7 @@ class MainActivity : AppCompatActivity() {
             imageView.setOnClickListener { openFile(imagePath) }
         }
         attachMedia(row, bubble, view, text)
+        if (!isUser) attachWorkDetails(bubble, text)
         view.setOnLongClickListener {
             showMessageMenu(view)
             true
@@ -1843,6 +1913,36 @@ class MainActivity : AppCompatActivity() {
         val row = view.parent?.parent as? LinearLayout ?: return
         val bubble = view.parent as? LinearLayout ?: return
         attachMedia(row, bubble, view, raw)
+        attachWorkDetails(bubble, raw)
+    }
+
+    private fun attachWorkDetails(bubble: LinearLayout, raw: String) {
+        val notes = Regex("<work_note>([\\s\\S]*?)</work_note>", RegexOption.IGNORE_CASE)
+            .findAll(raw).map { it.groupValues[1].trim() }.filter { it.isNotEmpty() }.toList()
+        if (notes.isEmpty()) return
+        val color = ContextCompat.getColor(this, R.color.dimobox_muted)
+        val details = TextView(this).apply {
+            text = notes.joinToString("\n\n")
+            textSize = 12f
+            setTextColor(color)
+            setTextIsSelectable(true)
+            visibility = View.GONE
+        }
+        val toggle = TextView(this).apply {
+            textSize = 13f
+            text = getString(R.string.work_summary) + " ▸"
+            minHeight = (44 * resources.displayMetrics.density).toInt()
+            gravity = Gravity.CENTER_VERTICAL
+            setTextColor(color)
+            isFocusable = true
+            setOnClickListener {
+                val expanded = details.visibility != View.VISIBLE
+                details.visibility = if (expanded) View.VISIBLE else View.GONE
+                text = getString(R.string.work_summary) + if (expanded) " ▾" else " ▸"
+            }
+        }
+        bubble.addView(toggle)
+        bubble.addView(details)
     }
 
     private fun copyText(text: String) {
@@ -2070,6 +2170,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopGeneration() {
         cancelled.set(true)
+        imageConnection?.disconnect()
         OllamaApi.cancelActive()
         try { LlamaBridge.nativeCancel() } catch (_: Throwable) {}
     }
@@ -2136,12 +2237,40 @@ class MainActivity : AppCompatActivity() {
             val toolTrace = mutableListOf<String>()
             FileTools.beginChanges()
             try {
+                val started = android.os.SystemClock.elapsedRealtime()
+                val memory = android.app.ActivityManager.MemoryInfo()
+                getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(memory)
+                val modelBytes = java.io.File(modelPath).length()
+                val visionBytes = if (imagePath != null && mmprojPath != null) java.io.File(mmprojPath).length() else 0L
+                val mib = 1024L * 1024
+                val memoryTight = memory.lowMemory || memory.availMem < modelBytes + visionBytes + 768 * mib
+                val heavy = modelBytes >= 3500 * mib
+                val context = minOf(ctxSize, when {
+                    memoryTight -> 1024
+                    heavy -> 2048
+                    else -> ctxSize
+                })
                 val cores = Runtime.getRuntime().availableProcessors()
-                val threads = cores.coerceIn(1, if (useFastLocal) 4 else 8)
-                if (llmHandle == 0L) {
-                    llmHandle = LlamaBridge.nativeInit(modelPath, threads, ctxSize)
-                    if (llmHandle == 0L) throw RuntimeException("Не удалось загрузить модель в память")
+                val threads = cores.coerceIn(1, if (useFastLocal || heavy || memoryTight) 4 else 8)
+                android.util.Log.i("DimoboxInference", "weightsMiB=" + modelBytes / mib +
+                    ", projectorMiB=" + visionBytes / mib + ", availableMiB=" + memory.availMem / mib +
+                    ", context=" + context + ", threads=" + threads)
+                if (llmHandle != 0L && loadedContextSize != context) {
+                    LlamaBridge.nativeFree(llmHandle)
+                    llmHandle = 0L
+                    visionReady = false
                 }
+                if (llmHandle == 0L && !cancelled.get()) {
+                    try {
+                        llmHandle = LlamaBridge.nativeInit(modelPath, threads, context)
+                        check(llmHandle != 0L) { getString(R.string.local_decode_failed) }
+                        loadedContextSize = context
+                    } finally {
+                        android.util.Log.i("DimoboxInference", "loadMs=" + (android.os.SystemClock.elapsedRealtime() - started))
+                    }
+                }
+                if (cancelled.get()) throw java.util.concurrent.CancellationException()
+                if (memoryTight) ui.post { statusText.text = getString(R.string.local_memory_pressure, context) }
                 if (imagePath != null && mmprojPath != null && !visionReady) {
                     visionReady = LlamaBridge.nativeInitVision(llmHandle, mmprojPath, threads)
                     check(visionReady) { getString(R.string.vision_projector_failed) }
@@ -2158,6 +2287,7 @@ class MainActivity : AppCompatActivity() {
                     studyRequest -> StudyTools.instructions
                     else -> null
                 }
+                val projectData = readProjectContext(text, "files" in toolPermissions)
                 var round = 0
                 var done = false
                 while (!done && round < agentRounds && !cancelled.get()) {
@@ -2165,13 +2295,20 @@ class MainActivity : AppCompatActivity() {
                     val useImage = imagePath != null && round == 1
                     val roundBuffer = StringBuilder()
                     ui.post {
-                        statusText.text = getString(R.string.thinking)
-                        assistantView?.text = ""
+                        statusText.text = if (memoryTight) getString(R.string.local_memory_pressure, context)
+                            else getString(R.string.local_prefill)
+                        assistantView?.text = renderAnswer(activitySummary(toolTrace.toList(), emptyList()))
                     }
                     var lastPreviewAt = -100L
+                    val roundStarted = android.os.SystemClock.elapsedRealtime()
                     val tokenCallback = object : LlamaBridge.TokenCallback {
                         override fun onToken(piece: String): Boolean {
                             val previousLength = roundBuffer.length
+                            if (previousLength == 0) {
+                                android.util.Log.i("DimoboxInference", "firstTokenMs=" +
+                                    (android.os.SystemClock.elapsedRealtime() - roundStarted))
+                                ui.post { statusText.text = getString(R.string.thinking) }
+                            }
                             roundBuffer.append(piece)
                             val stopAt = if (template == LocalModels.TEMPLATE_GEMMA) {
                                 GemmaTurnEnd.find(roundBuffer, maxOf(0, previousLength - 16))?.range?.first
@@ -2192,10 +2329,10 @@ class MainActivity : AppCompatActivity() {
                     val messages = session.messages
                     val shortGreeting = useFastLocal && imagePath == null &&
                         Regex("""(?iu)^\s*(привет|здравствуй|hello|hi|hey|спасибо|thanks)[.!?\s]*$""").matches(text)
-                    val recentLimit = if (useFastLocal && imagePath == null) 12 else 24
+                    val recentLimit = if (memoryTight || heavy) 6 else if (useFastLocal && imagePath == null) 12 else 24
                     var historySize = if (structuredPrompt != null || shortGreeting) 1 else minOf(recentLimit, messages.length())
-                    if (useFastLocal && imagePath == null && structuredPrompt == null && !shortGreeting) {
-                        var budget = 6500
+                    if ((useFastLocal || memoryTight || heavy) && imagePath == null && structuredPrompt == null && !shortGreeting) {
+                        var budget = if (memoryTight || heavy) 2800 else 6500
                         var count = 0
                         for (index in messages.length() - 1 downTo maxOf(0, messages.length() - historySize)) {
                             val size = messages.getJSONObject(index).optString("content").length
@@ -2214,7 +2351,7 @@ class MainActivity : AppCompatActivity() {
                             else -> structuredPrompt
                         }
                         val prompt = LocalModels.buildPrompt(messages, historySize, includeTools,
-                            template, useImage, instructions, hasAttachments)
+                            template, useImage, instructions, hasAttachments, projectData)
                         try {
                             val ok = if (useImage && imagePath != null) {
                                 LlamaBridge.nativeGenerateImage(llmHandle, prompt, imagePath, maxTokens, tokenCallback)
@@ -2223,7 +2360,7 @@ class MainActivity : AppCompatActivity() {
                                     studyRequest -> minOf(maxTokens, 1200)
                                     structuredPrompt != null -> minOf(maxTokens, 384)
                                     shortGreeting -> minOf(maxTokens, 48)
-                                    useFastLocal && imagePath == null -> minOf(maxTokens, 512)
+                                    memoryTight || heavy || useFastLocal && imagePath == null -> minOf(maxTokens, 512)
                                     else -> maxTokens
                                 }
                                 LlamaBridge.nativeGenerate(llmHandle, prompt, limit, tokenCallback)
@@ -2254,7 +2391,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (cancelled.get()) break
 
-                    val reply = roundBuffer.toString()
+                    val reply = Regex("(?is)<think>.*?(?:</think>|$)").replace(roundBuffer.toString(), "").trim()
                     var answer = when {
                         themeRequest -> PluginTools.execute(ThemeStudio.plugin.toolName, ThemeStudio.parseReply(reply))
                         quickRequest -> PluginTools.execute(QuickActions.plugin.toolName, QuickActions.parseReply(reply, text))
@@ -2262,22 +2399,26 @@ class MainActivity : AppCompatActivity() {
                         else -> reply
                     }
                     val call = if (includeTools) LocalModels.parseToolCall(answer) else null
-                    if (call == null) answer += activitySummary(toolTrace, FileTools.endChanges())
-                    assistantBuffer = StringBuilder(answer)
-                    session.messages.put(JSONObject().put("role", "assistant").put("content", answer))
+                    if (call == null) {
+                        answer += activitySummary(toolTrace, FileTools.endChanges())
+                        assistantBuffer = StringBuilder(answer)
+                    }
+                    val turn = JSONObject().put("role", "assistant").put("content", answer)
+                    session.messages.put(turn)
+                    if (call != null) turn.put("tool_turn", true)
                     store.save()
 
                     if (call == null || cancelled.get()) {
                         done = true
                     } else {
                         val (toolName, toolArgs) = call
-                        toolTrace.add(toolName)
                         ui.post { statusText.text = getString(R.string.tool_working) + toolName }
                         val result = try {
                             WebTools.execute(toolName, toolArgs)
                         } catch (e: Exception) {
                             "Ошибка инструмента: ${e.message}"
                         }
+                        toolTrace.add(toolName + " — " + result.lineSequence().firstOrNull().orEmpty().take(240))
                         session.messages.put(JSONObject().put("role", "tool").put("content", result))
                         store.save()
                         ui.post {
@@ -2329,6 +2470,7 @@ class MainActivity : AppCompatActivity() {
         if (pendingAttachments.isNotEmpty()) return false
         val text = inputText.text.toString().trim()
         val spec = StudyTools.explicitEquation(text, getString(R.string.equation_title))
+            ?: StudyTools.explicitParabola(text, getString(R.string.parabola_vertex))
             ?: StudyTools.explicitGeometry(text, getString(R.string.geometry_title))
             ?: StudyTools.explicitFraction(text, getString(R.string.fractions_title)) ?: return false
         val result = runCatching { StudyTools.render(this, spec.toString()) }
@@ -2423,6 +2565,144 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun sendProjectCommand(): Boolean {
+        val text = inputText.text.toString().trim()
+        val match = Regex("""(?is)^/project-(files|read\s+(.+))$""").matchEntire(text) ?: return false
+        if ("files" !in session.agentTools) {
+            statusText.setText(R.string.project_permission_off)
+            return true
+        }
+        if (!ProjectFolder.isSelected(this)) {
+            statusText.setText(R.string.project_folder_required)
+            return true
+        }
+        if (pendingAttachments.isNotEmpty()) return true
+        val target = session
+        val path = match.groupValues[2].trim()
+        busy = true
+        statusText.setText(R.string.local_prefill)
+        Thread {
+            val result = runCatching {
+                if (path.isEmpty()) ProjectFolder.list(this, "") else ProjectFolder.readProjectText(this, path)
+            }.getOrElse { it.localizedMessage.orEmpty().ifBlank { getString(R.string.project_folder_required) } }
+            ui.post {
+                busy = false
+                if (isFinishing || isDestroyed) return@post
+                val reply = result.ifBlank { getString(R.string.project_empty_file) }
+                target.messages.put(JSONObject().put("role", "user").put("content", text).put("local_only", true))
+                target.messages.put(JSONObject().put("role", "assistant").put("content", reply).put("local_only", true))
+                store.save()
+                if (session === target) {
+                    inputText.text.clear()
+                    addBubble(text, true)
+                    addBubble(reply, false)
+                    refreshModeUi()
+                }
+            }
+        }.start()
+        return true
+    }
+
+    private fun readProjectContext(question: String, allowed: Boolean): String {
+        if (!allowed) return ""
+        return runCatching { ProjectFolder.projectContext(this, question) }.getOrElse {
+            android.util.Log.w("DimoboxProject", "Unable to read selected project: " + it.javaClass.simpleName)
+            ""
+        }
+    }
+
+    private fun sendImageCommand(): Boolean {
+        val text = inputText.text.toString().trim()
+        val configuration = Regex("""(?i)^/image-server\s+(\S+)\s+(\S+)$""").matchEntire(text)
+        if (configuration != null) {
+            val (address, model) = configuration.destructured
+            val url = runCatching { java.net.URL(address) }.getOrNull()
+            if (url == null || url.protocol !in listOf("http", "https") || !url.userInfo.isNullOrEmpty()) {
+                statusText.setText(R.string.image_server_help)
+                return true
+            }
+            prefs.edit().putString("image_endpoint", url.toExternalForm()).putString("image_model", model).apply()
+            inputText.text.clear()
+            statusText.setText(R.string.image_server_saved)
+            return true
+        }
+        val match = Regex("""(?is)^/image\s+(.+)$""").matchEntire(text) ?: return false
+        val endpoint = prefs.getString("image_endpoint", null)
+        val model = prefs.getString("image_model", null)
+        if (endpoint == null || model == null || pendingAttachments.isNotEmpty()) {
+            statusText.setText(R.string.image_server_help)
+            return true
+        }
+        val target = session
+        target.messages.put(JSONObject().put("role", "user").put("content", text))
+        if (target.title == "Новый чат") target.title = text.take(38)
+        store.save()
+        addBubble(text, true)
+        inputText.text.clear()
+        val bubble = addBubble(getString(R.string.thinking), false)
+        busy = true
+        cancelled.set(false)
+        setSendState(stopping = true)
+        Thread {
+            val result = runCatching {
+                val connection = java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection
+                imageConnection = connection
+                try {
+                    connection.instanceFollowRedirects = false
+                    connection.connectTimeout = 10000
+                    connection.readTimeout = 180000
+                    connection.requestMethod = "POST"
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    val request = JSONObject().put("model", model).put("prompt", match.groupValues[1])
+                    connection.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
+                    check(connection.responseCode in 200..299) { "HTTP " + connection.responseCode }
+                    val json = connection.inputStream.use { stream ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(16384)
+                        while (!cancelled.get()) {
+                            val count = stream.read(buffer)
+                            if (count < 0) break
+                            check(output.size() + count <= 24 * 1024 * 1024)
+                            output.write(buffer, 0, count)
+                        }
+                        check(!cancelled.get())
+                        JSONObject(output.toString("UTF-8"))
+                    }
+                    val image = android.util.Base64.decode(json.getJSONArray("data").getJSONObject(0).getString("b64_json"),
+                        android.util.Base64.DEFAULT)
+                    val bitmap = requireNotNull(BitmapFactory.decodeByteArray(image, 0, image.size))
+                    try {
+                        val folder = java.io.File(getExternalFilesDir(null) ?: filesDir, "generated-images").apply { mkdirs() }
+                        val file = java.io.File(folder, java.util.UUID.randomUUID().toString() + ".png")
+                        file.outputStream().use { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+                        file
+                    } finally { bitmap.recycle() }
+                } finally {
+                    imageConnection = null
+                    connection.disconnect()
+                }
+            }
+            ui.post {
+                busy = false
+                setSendState(stopping = false)
+                val file = result.getOrNull()
+                val answer = when {
+                    cancelled.get() -> getString(R.string.stopped)
+                    file != null -> getString(R.string.image_ready) + "\n" + file.absolutePath +
+                        "\n<work_note>" + getString(R.string.image_saved_note) + "</work_note>"
+                    else -> getString(R.string.image_server_error) + " " + result.exceptionOrNull()?.localizedMessage.orEmpty()
+                }
+                bubble.tag = answer
+                bubble.text = renderAnswer(answer)
+                finalizeAssistantMedia(bubble)
+                target.messages.put(JSONObject().put("role", "assistant").put("content", answer))
+                store.save()
+            }
+        }.start()
+        return true
+    }
+
     private fun sendMessage() {
         if (!busy && inputText.text.toString().trim() == "/sandbox") {
             if ("terminal" !in session.agentTools) {
@@ -2437,7 +2717,7 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        if (busy || sendSavedGameApk() || sendExactMath() || sendGameStarter()) return
+        if (busy || sendProjectCommand() || sendImageCommand() || sendSavedGameApk() || sendExactMath() || sendGameStarter()) return
         if (localMode) {
             sendLocalMessage()
             return
@@ -2513,6 +2793,7 @@ class MainActivity : AppCompatActivity() {
                 for (m in history) {
                     val role = m.optString("role")
                     if (role != "user" && role != "assistant") continue
+                    if (m.optBoolean("local_only")) continue
                     if (m !== history.last()) {
                         requestMessages.put(JSONObject().put("role", role).put("content", m.optString("content")))
                         continue
@@ -2520,6 +2801,12 @@ class MainActivity : AppCompatActivity() {
                     requestMessages.put(try { Attachments.toApiMessage(m) } catch (e: Exception) {
                         JSONObject().put("role", role).put("content", m.optString("content"))
                     })
+                }
+
+                val projectData = readProjectContext(text, "files" in toolPermissions)
+                if (projectData.isNotBlank()) {
+                    val last = requestMessages.getJSONObject(requestMessages.length() - 1)
+                    last.put("content", last.optString("content") + "\n\n[Selected project data]\n" + projectData)
                 }
 
                 if (imagePaths.isNotEmpty() &&

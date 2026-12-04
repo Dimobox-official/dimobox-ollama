@@ -66,7 +66,7 @@ class GameActivity : AppCompatActivity() {
                 })
             }
             addView(Button(this@GameActivity).apply {
-                setText(R.string.game_legacy_title)
+                setText(R.string.game_neon_demo)
                 setOnClickListener { open(AndroidGameDev.LEGACY_ID) }
             })
         }

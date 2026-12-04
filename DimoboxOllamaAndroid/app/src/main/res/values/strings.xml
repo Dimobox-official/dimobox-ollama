@@ -201,6 +201,7 @@
     <string name="game_library">Мои игры</string>
     <string name="game_new">Новая мини-игра</string>
     <string name="game_legacy_title">Неоновая трасса</string>
+    <string name="game_neon_demo">3D-демо · Неоновая трасса</string>
     <string name="game_name">Название игры</string>
     <string name="game_mode">Жанр</string>
     <string name="game_theme">Тема</string>
@@ -234,4 +235,26 @@
     <string name="review_quick_action">Добавить кнопку «%1$s»</string>
     <string name="game_export_project">Экспорт проекта для APK</string>
     <string name="fast_local">Быстрый режим локальной модели</string>
+    <string name="local_memory_pressure">Мало доступной памяти · контекст %1$d · обработка запроса…</string>
+    <string name="local_prefill">Обрабатываю запрос…</string>
+    <string name="parabola_vertex">Вершина</string>
+    <string name="image_server_help">Подключите сервер командой /image-server URL МОДЕЛЬ. Затем отправьте /image описание без вложений.</string>
+    <string name="image_server_saved">Сервер изображений подключён.</string>
+    <string name="image_ready">Изображение готово.</string>
+    <string name="image_saved_note">Генератор изображений сохранил PNG.</string>
+    <string name="image_server_error">Ошибка генерации изображения.</string>
+    <string name="link_pc">Связать с ПК</string>
+    <string name="link_pc_help">Подключите телефон к той же сети Wi-Fi. На ПК откройте «Связать с Android» и возьмите оттуда адрес Ollama.</string>
+    <string name="link_pc_host">IP компьютера или полный адрес Ollama</string>
+    <string name="link_pc_port">Порт Ollama</string>
+    <string name="link_pc_connect">Проверить и подключить</string>
+    <string name="link_pc_invalid">Введите корректный IP или URL и порт от 1 до 65535.</string>
+    <string name="link_pc_checking">Проверяю сервер Ollama…</string>
+    <string name="link_pc_failed">Ollama не ответила. Проверьте Wi-Fi, IP, порт и сетевой доступ к Ollama на ПК.</string>
+    <string name="link_pc_connected">Подключено к Ollama на ПК.</string>
+    <string name="project_files">Файлы проекта</string>
+    <string name="project_permission_off">Включите доступ к файлам в разрешениях агента этого чата.</string>
+    <string name="project_folder_required">Выберите папку проекта в настройках.</string>
+    <string name="project_empty_file">Файл пуст.</string>
+    <string name="project_text_only">Доступно чтение поддерживаемых текстовых файлов проекта.</string>
 </resources>

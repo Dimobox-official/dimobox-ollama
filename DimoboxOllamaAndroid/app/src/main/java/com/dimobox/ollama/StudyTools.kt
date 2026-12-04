@@ -50,6 +50,34 @@ object StudyTools {
             .put("c", result.filterNot(Char::isWhitespace))
     }
 
+    fun explicitParabola(text: String, vertexLabel: String): JSONObject? {
+        val expression = text.lowercase().replace("²", "^2").replace('−', '-')
+            .replace('х', 'x').replace('у', 'y').filterNot(Char::isWhitespace)
+        val match = Regex("""y=([+-]?(?:\d{1,5}(?:[.,]\d{1,6})?)?)\*?x\^2(?:([+-](?:\d{1,5}(?:[.,]\d{1,6})?)?)\*?x)?([+-]\d{1,5}(?:[.,]\d{1,6})?)?(?=[.!?;]?$)""")
+            .find(expression) ?: return null
+        fun coefficient(index: Int) = when (val value = match.groupValues[index]) {
+            "" -> if (index == 1) 1.0 else 0.0
+            "+" -> 1.0
+            "-" -> -1.0
+            else -> value.replace(',', '.').toDouble()
+        }
+        val a = coefficient(1)
+        if (a == 0.0) return null
+        val b = coefficient(2)
+        val c = coefficient(3)
+        val vertex = -b / (2 * a)
+        val height = a * vertex * vertex + b * vertex + c
+        val points = JSONArray()
+        for (i in -26..26) {
+            val x = vertex + i / 5.0
+            points.put(JSONArray().put(x).put(a * x * x + b * x + c))
+        }
+        val format = java.text.DecimalFormat("0.######")
+        val caption = vertexLabel + " (" + format.format(vertex) + "; " + format.format(height) + ")"
+        return JSONObject().put("kind", "drawing").put("title", match.value)
+            .put("paths", JSONArray().put(points)).put("caption", caption).put("axes", true)
+    }
+
     fun explicitGeometry(text: String, title: String): JSONObject? {
         if (!Regex("""(?iu)черт[её]ж|нарисуй|треугольник|многоугольник|geometry|diagram|draw|triangle|polygon""")
                 .containsMatchIn(text)) return null
@@ -190,7 +218,8 @@ object StudyTools {
                             number(point, 0) to number(point, 1)
                         }
                     }
-                    canvas.plot(lines, geometry, data.optJSONArray("labels"))
+                    canvas.plot(lines, geometry, data.optJSONArray("labels"), axes = data.optBoolean("axes"))
+                    if (!geometry && data.has("caption")) result = data.optString("caption")
                 }
                 "sentence" -> {
                     val words = data.getJSONArray("words")
@@ -315,8 +344,8 @@ object StudyTools {
             paint.style = Paint.Style.FILL; paint.color = color
             canvas.drawRect(x, y, right, bottom, paint)
         }
-        fun line(x: Float, y: Float, right: Float, bottom: Float) {
-            paint.color = ink; paint.strokeWidth = 2f
+        fun line(x: Float, y: Float, right: Float, bottom: Float, color: Int = ink) {
+            paint.color = color; paint.strokeWidth = 2f
             canvas.drawLine(x, y, right, bottom, paint)
         }
         fun circle(x: Float, y: Float, radius: Float, color: Int) {
@@ -359,7 +388,7 @@ object StudyTools {
             }
         }
         fun plot(lines: List<List<Pair<Double, Double>>>, closed: Boolean, labels: JSONArray?,
-                 top: Float = 120f, bottom: Float = 510f) {
+                 top: Float = 120f, bottom: Float = 510f, axes: Boolean = false) {
             val all = lines.flatten()
             val xMin = all.minOf { it.first }; val yMin = all.minOf { it.second }
             val xSpan = all.maxOf { it.first } - xMin; val ySpan = all.maxOf { it.second } - yMin
@@ -370,6 +399,19 @@ object StudyTools {
             val yPad = (bottom - top - ySpan * scale) / 2
             fun x(v: Double) = (xPad + (v - xMin) * scale).toFloat()
             fun y(v: Double) = (bottom - yPad - (v - yMin) * scale).toFloat()
+            if (axes) {
+                val zeroX = x(0.0)
+                val zeroY = y(0.0)
+                val color = 0xff8894a5.toInt()
+                if (zeroY in top..bottom) {
+                    line(72f, zeroY, 828f, zeroY, color)
+                    label("x", 836f, zeroY - 5f, 16f, 20f)
+                }
+                if (zeroX in 72f..828f) {
+                    line(zeroX, top, zeroX, bottom, color)
+                    label("y", zeroX + 6f, top - 8f, 16f, 20f)
+                }
+            }
             lines.forEachIndexed { index, points ->
                 val path = Path().apply {
                     moveTo(x(points[0].first), y(points[0].second))

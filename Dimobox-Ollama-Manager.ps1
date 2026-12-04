@@ -170,6 +170,13 @@ function Register-UiButton([System.Windows.Forms.Button]$Button,[string]$Role='s
  $Button.UseVisualStyleBackColor=$false
  $Button.FlatAppearance.BorderSize=0
  $Button.Cursor=[System.Windows.Forms.Cursors]::Hand
+ $Button.AutoEllipsis=$false
+ $Button.Padding=[System.Windows.Forms.Padding]::new(12,4,12,4)
+ if($Button.Dock -ne 'Fill'){
+  $Button.AutoSize=$true
+  $Button.AutoSizeMode='GrowAndShrink'
+  $Button.MinimumSize=[System.Drawing.Size]::new(0,34)
+ }
  [void]$script:AnimatedButtons.Add([pscustomobject]@{Button=$Button;Role=$Role})
 }
 
@@ -190,9 +197,24 @@ function Register-UiComboBox([System.Windows.Forms.ComboBox]$Combo){
 }
 
 function Register-UiListBox([System.Windows.Forms.ListBox]$List,[int]$ItemHeight=36){
+ $List.DrawMode=[System.Windows.Forms.DrawMode]::OwnerDrawFixed
  $List.ItemHeight=$ItemHeight
  $List.IntegralHeight=$false
  $List.BorderStyle=[System.Windows.Forms.BorderStyle]::None
+ $List.Tag=$script:Ui.Accent
+ $blend=${function:Get-BlendColor}
+ $List.Add_DrawItem({
+  param($sender,$eventArgs)
+  if($eventArgs.Index -lt 0 -or $eventArgs.Index -ge $sender.Items.Count){return}
+  $selected=[bool]($eventArgs.State -band [System.Windows.Forms.DrawItemState]::Selected)
+  $color=if($selected){& $blend $sender.BackColor ([System.Drawing.Color]$sender.Tag) .26}else{$sender.BackColor}
+  $brush=[System.Drawing.SolidBrush]::new($color)
+  try{$eventArgs.Graphics.FillRectangle($brush,$eventArgs.Bounds)}finally{$brush.Dispose()}
+  $bounds=$eventArgs.Bounds
+  $bounds.Inflate(-8,0)
+  $flags=[System.Windows.Forms.TextFormatFlags]'Left,VerticalCenter,EndEllipsis,NoPrefix,SingleLine'
+  [System.Windows.Forms.TextRenderer]::DrawText($eventArgs.Graphics,$sender.GetItemText($sender.Items[$eventArgs.Index]),$sender.Font,$bounds,$sender.ForeColor,$flags)
+ }.GetNewClosure())
 }
 
 function New-SettingsField([System.Windows.Forms.Control]$Inner){
@@ -273,12 +295,15 @@ $headerPanel.Add_Paint({
 })
 
 $tabBarPanel = New-Object System.Windows.Forms.Panel
-$tabBarPanel.Dock = 'Top'; $tabBarPanel.Height = 48
+$tabBarPanel.Dock = 'Top'
+$tabBarPanel.AutoSize = $true
+$tabBarPanel.AutoSizeMode = 'GrowAndShrink'
 $tabBarFlow = New-Object System.Windows.Forms.FlowLayoutPanel
-$tabBarFlow.Dock = 'Fill'
+$tabBarFlow.Dock = 'Top'
 $tabBarFlow.FlowDirection = [System.Windows.Forms.FlowDirection]::LeftToRight
-$tabBarFlow.WrapContents = $false
-$tabBarFlow.AutoScroll = $true
+$tabBarFlow.WrapContents = $true
+$tabBarFlow.AutoSize = $true
+$tabBarFlow.AutoSizeMode = 'GrowAndShrink'
 $tabBarFlow.Padding = New-Object System.Windows.Forms.Padding(18, 6, 0, 4)
 $tabBarFlow.Margin = New-Object System.Windows.Forms.Padding(0)
 $tabBarPanel.Controls.Add($tabBarFlow)
@@ -337,10 +362,10 @@ $permissionsPage.Text = 'Разрешения'
 $permissionsPage.AutoScroll = $true
 $tabs.TabPages.Add($permissionsPage)
 $pluginsPage = New-Object System.Windows.Forms.TabPage
-$pluginsPage.Text = 'Моды'
+$pluginsPage.Text = 'Плагины'
 $tabs.TabPages.Add($pluginsPage)
 $pluginStorePage = New-Object System.Windows.Forms.TabPage
-$pluginStorePage.Text = 'Магазин модов'
+$pluginStorePage.Text = 'Магазин плагинов'
 $tabs.TabPages.Add($pluginStorePage)
 
 foreach ($page in @($installedPage, $catalogPage, $permissionsPage, $pluginsPage, $pluginStorePage)) {
@@ -393,10 +418,12 @@ $installedLayout.RowCount = 3
 $installedLayout.Padding = New-Object System.Windows.Forms.Padding(14, 12, 14, 12)
 [void]$installedLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 34)))
 [void]$installedLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent, 100)))
-[void]$installedLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 56)))
+[void]$installedLayout.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
 $installedActions = New-Object System.Windows.Forms.FlowLayoutPanel
-$installedActions.Dock = 'Fill'; $installedActions.FlowDirection = [System.Windows.Forms.FlowDirection]::LeftToRight
-$installedActions.WrapContents = $true; $installedActions.Margin = New-Object System.Windows.Forms.Padding(0)
+$installedActions.Dock = 'Top'; $installedActions.FlowDirection = [System.Windows.Forms.FlowDirection]::LeftToRight
+$installedActions.WrapContents = $true
+$installedActions.AutoSize = $true
+$installedActions.AutoSizeMode = 'GrowAndShrink'; $installedActions.Margin = New-Object System.Windows.Forms.Padding(0)
 $installedActions.Padding = New-Object System.Windows.Forms.Padding(0, 4, 0, 0)
 foreach ($button in @($refreshButton, $openButton, $consoleButton, $deleteButton)) { $button.Margin = New-Object System.Windows.Forms.Padding(0, 4, 10, 4); $button.Anchor = 'None'; $installedActions.Controls.Add($button) }
 $installedLayout.Controls.Add($installedLabel, 0, 0)
@@ -436,10 +463,11 @@ $installButton.Font = (New-UiFont 9.5 $true)
 Register-UiButton $installButton 'accent'
 $customRow = New-Object System.Windows.Forms.TableLayoutPanel
 $customRow.Dock = 'Fill'; $customRow.ColumnCount = 3; $customRow.RowCount = 1
+[void]$customRow.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
 $customRow.Margin = New-Object System.Windows.Forms.Padding(0)
 [void]$customRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute, 80)))
 [void]$customRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, 100)))
-[void]$customRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute, 260)))
+[void]$customRow.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Absolute, 0))
 $customRow.Controls.Add($customLabel, 0, 0)
 $customRow.Controls.Add($customTagField, 1, 0)
 $customRow.Controls.Add($installButton, 2, 0)
@@ -523,8 +551,8 @@ $savePermissionsButton.Text = 'Сохранить разрешения'
 $savePermissionsButton.Size = New-Object System.Drawing.Size(270, 40)
 $savePermissionsButton.Font = (New-UiFont 10 $true)
 Register-UiButton $savePermissionsButton 'accent'
-Register-UiButton $browseFolderButton 'surface'
 $browseFolderButton.Dock = 'Fill'
+Register-UiButton $browseFolderButton 'surface'
 $browseFolderButton.Margin = New-Object System.Windows.Forms.Padding(0, 2, 0, 2)
 $permissionsStatus = New-Object System.Windows.Forms.Label
 $permissionsStatus.Text = ''
@@ -543,10 +571,11 @@ $folderField = New-SettingsField $folderText
 $folderField.Dock = 'Fill'; $folderField.Margin = New-Object System.Windows.Forms.Padding(0, 2, 10, 2)
 $folderRow = New-Object System.Windows.Forms.TableLayoutPanel
 $folderRow.Dock = 'Fill'; $folderRow.ColumnCount = 2; $folderRow.RowCount = 1
+[void]$folderRow.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
 $folderRow.Margin = New-Object System.Windows.Forms.Padding(0)
 $folderRow.Height = 42
 [void]$folderRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, 100)))
-[void]$folderRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute, 130)))
+[void]$folderRow.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Absolute, 0))
 $folderRow.Controls.Add($folderField, 0, 0)
 $folderRow.Controls.Add($browseFolderButton, 1, 0)
 $permRowIndex = 0
@@ -600,9 +629,10 @@ $pluginCloneButton.Font = (New-UiFont 9.5)
 Register-UiButton $pluginCloneButton 'surface'
 $urlRow = New-Object System.Windows.Forms.TableLayoutPanel
 $urlRow.Dock = 'Fill'; $urlRow.ColumnCount = 2; $urlRow.RowCount = 1
+[void]$urlRow.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
 $urlRow.Margin = New-Object System.Windows.Forms.Padding(0)
 [void]$urlRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, 100)))
-[void]$urlRow.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute, 360)))
+[void]$urlRow.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Absolute, 0))
 $urlRow.Controls.Add($pluginUrlField, 0, 0)
 $urlRow.Controls.Add($pluginCloneButton, 1, 0)
 $pluginInstallButton = New-Object System.Windows.Forms.Button
@@ -626,9 +656,11 @@ $pluginRemoveButton.Size = New-Object System.Drawing.Size(150, 38)
 $pluginRemoveButton.Font = (New-UiFont 9.5)
 Register-UiButton $pluginRemoveButton 'danger'
 $pluginButtons = New-Object System.Windows.Forms.FlowLayoutPanel
-$pluginButtons.Dock = 'Fill'
+$pluginButtons.Dock = 'Top'
 $pluginButtons.FlowDirection = [System.Windows.Forms.FlowDirection]::LeftToRight
 $pluginButtons.WrapContents = $true
+$pluginButtons.AutoSize = $true
+$pluginButtons.AutoSizeMode = 'GrowAndShrink'
 $pluginButtons.Margin = New-Object System.Windows.Forms.Padding(0)
 $pluginButtons.Padding = New-Object System.Windows.Forms.Padding(0, 4, 0, 0)
 foreach ($button in @($pluginInstallButton, $pluginToggleButton, $pluginAnalyzeButton, $pluginRemoveButton)) { $button.Margin = New-Object System.Windows.Forms.Padding(0, 4, 10, 4); $button.Anchor = 'None'; $pluginButtons.Controls.Add($button) }
@@ -646,7 +678,7 @@ $pluginsLayout.Padding = New-Object System.Windows.Forms.Padding(14, 12, 14, 12)
 [void]$pluginsLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 48)))
 [void]$pluginsLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent, 100)))
 [void]$pluginsLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 46)))
-[void]$pluginsLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 50)))
+[void]$pluginsLayout.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
 [void]$pluginsLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 34)))
 $pluginsLayout.Controls.Add($pluginNote, 0, 0)
 $pluginsLayout.Controls.Add($pluginList, 0, 1)
@@ -697,9 +729,11 @@ $storeSubmitButton.Size = New-Object System.Drawing.Size(240, 38)
 $storeSubmitButton.Font = (New-UiFont 9.5)
 Register-UiButton $storeSubmitButton 'surface'
 $storeButtons = New-Object System.Windows.Forms.FlowLayoutPanel
-$storeButtons.Dock = 'Fill'
+$storeButtons.Dock = 'Top'
 $storeButtons.FlowDirection = [System.Windows.Forms.FlowDirection]::LeftToRight
-$storeButtons.WrapContents = $false
+$storeButtons.WrapContents = $true
+$storeButtons.AutoSize = $true
+$storeButtons.AutoSizeMode = 'GrowAndShrink'
 $storeButtons.Margin = New-Object System.Windows.Forms.Padding(0)
 $storeButtons.Padding = New-Object System.Windows.Forms.Padding(0, 2, 0, 0)
 foreach ($button in @($storeInstallButton, $storeSubmitButton)) { $button.Margin = New-Object System.Windows.Forms.Padding(0, 4, 10, 4); $button.Anchor = 'None'; $storeButtons.Controls.Add($button) }
@@ -719,7 +753,7 @@ $storeLayout.Padding = New-Object System.Windows.Forms.Padding(14, 12, 14, 12)
 [void]$storeLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 46)))
 [void]$storeLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent, 100)))
 [void]$storeLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 92)))
-[void]$storeLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 46)))
+[void]$storeLayout.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
 [void]$storeLayout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 30)))
 $storeLayout.Controls.Add($storeHeading, 0, 0)
 $storeLayout.Controls.Add($storeIntro, 0, 1)
@@ -732,18 +766,18 @@ $pluginStorePage.Controls.Add($storeLayout)
 
 # --- Кнопки вкладок ---
 $tabMeta = @(
- @{Page=$installedPage; Key='installed'; Text='Установленные'; Width=118},
- @{Page=$catalogPage; Key='catalog'; Text='Установить'; Width=100},
- @{Page=$permissionsPage; Key='permissions'; Text='Разрешения'; Width=110},
- @{Page=$pluginsPage; Key='plugins'; Text='Моды'; Width=72},
- @{Page=$pluginStorePage; Key='store'; Text='Магазин модов'; Width=128}
+ @{Page=$installedPage; Key='installed'; Text='Установленные модели'},
+ @{Page=$catalogPage; Key='catalog'; Text='Установить модели'},
+ @{Page=$permissionsPage; Key='permissions'; Text='Разрешения'},
+ @{Page=$pluginsPage; Key='plugins'; Text='Менеджер плагинов'},
+ @{Page=$pluginStorePage; Key='store'; Text='Магазин плагинов'}
 )
 $script:TabButtons = New-Object System.Collections.Generic.List[object]
 foreach ($meta in $tabMeta) {
     $tabButton = New-Object System.Windows.Forms.Button
     $tabButton.Text = $meta.Text
     $tabButton.Name = $meta.Key
-    $tabButton.Size = New-Object System.Drawing.Size($meta.Width, 34)
+
     $tabButton.Margin = New-Object System.Windows.Forms.Padding(4, 3, 4, 3)
     $tabButton.Tag = $meta.Page
     $tabButton.Font = (New-UiFont 9.5 $true)
@@ -783,7 +817,7 @@ function Apply-ManagerPalette($Palette){
  $form.BackColor=$ui.Base;$form.ForeColor=$ui.Text
  foreach($panel in $script:PanelsBase){$panel.BackColor=$ui.Base}
  foreach($page in @($installedPage,$catalogPage,$permissionsPage,$pluginsPage,$pluginStorePage)){$page.BackColor=$ui.Base;$page.ForeColor=$ui.Text}
- foreach($control in @($installedList,$pluginList,$storeList)){$control.BackColor=$ui.Surface;$control.ForeColor=$ui.Text;$control.Invalidate()}
+ foreach($control in @($installedList,$pluginList,$storeList)){$control.BackColor=$ui.Surface;$control.ForeColor=$ui.Text;$control.Tag=$ui.Accent;$control.Invalidate()}
  $catalogList.BackColor=$ui.Surface;$catalogList.ForeColor=$ui.Text
  $themeBox.BackColor=$ui.Surface;$themeBox.ForeColor=$ui.Text;$themeBox.Invalidate()
  $langBox.BackColor=$ui.Surface;$langBox.ForeColor=$ui.Text;$langBox.Invalidate()
@@ -821,7 +855,7 @@ function Refresh-PluginStore {
  $storeList.Items.Clear();$storeDetails.Clear();$storeInstallButton.Enabled=$false
  $pluginStorePage.UseWaitCursor=$true;[System.Windows.Forms.Application]::DoEvents()
  try{
-  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.37'; Accept='application/json' } -TimeoutSec 30
+  $catalog=Invoke-RestMethod -Uri $script:PluginCatalogUri -Headers @{ 'User-Agent'='Dimobox-Ollama-Manager/1.0.42'; Accept='application/json' } -TimeoutSec 30
   if([int]$catalog.schema_version -ne 1 -or -not ($catalog.PSObject.Properties.Name -contains 'entries')){throw 'Неподдерживаемый формат каталога.'}
   $script:PluginCatalog=@($catalog.entries|Where-Object {$_.owner_approved -eq $true -and $_.approved_by -eq 'Dimobox' -and $_.ai_reviewed -eq $true -and $_.reviewed_commit -eq $_.commit -and $_.commit -match '^[a-f0-9]{40}$' -and $_.archive_sha256 -match '^[a-fA-F0-9]{64}$' -and $_.owner -match '^[A-Za-z0-9_.-]+$' -and $_.repo -match '^[A-Za-z0-9_.-]+$' -and $_.source -eq ("https://github.com/"+$_.owner+"/"+$_.repo) -and $_.license -and $_.name -and $_.version -and $_.review_report -and $_.reviewed_at -and $_.ai_model})
   foreach($entry in $script:PluginCatalog){[void]$storeList.Items.Add([pscustomobject]@{Entry=$entry;Display="$($entry.name)  v$($entry.version)  |  $($entry.license)  |  одобрено Dimobox"})}
@@ -1275,7 +1309,7 @@ function Update-ManagerLanguage {
     $themeLabel.Text = MLoc 'Тема' 'Theme'
     $langLabel.Text = MLoc 'Язык' 'Language'
     $authorLabel.Text = MLoc 'Автор: Dimobox' 'Author: Dimobox'
-    $tabTexts = @{ installed=(MLoc 'Установленные' 'Installed'); catalog=(MLoc 'Установить' 'Install'); permissions=(MLoc 'Разрешения' 'Permissions'); plugins=(MLoc 'Моды' 'Mods'); store=(MLoc 'Магазин модов' 'Mod store') }
+    $tabTexts = @{ installed=(MLoc 'Установленные модели' 'Installed models'); catalog=(MLoc 'Установить модели' 'Install models'); permissions=(MLoc 'Разрешения' 'Permissions'); plugins=(MLoc 'Менеджер плагинов' 'Plugin manager'); store=(MLoc 'Магазин плагинов' 'Plugin store') }
     foreach ($button in $script:TabButtons) { if ($button.Name -and $tabTexts.ContainsKey($button.Name)) { $button.Text = $tabTexts[$button.Name] } }
     $installedLabel.Text = MLoc 'Выбери модель и открой её в графическом чате или консоли:' 'Choose a model and open it in the graphical chat or console:'
     $refreshButton.Text = MLoc 'Обновить список' 'Refresh list'
@@ -1314,8 +1348,8 @@ function Update-ManagerLanguage {
     $pluginCloneButton.Text = MLoc 'Скачать и установить' 'Download and install'
     $pluginInstallButton.Text = MLoc 'Установить из папки…' 'Install from folder…'
     $pluginToggleButton.Text = MLoc 'Включить / выключить' 'Enable / disable'
-    $pluginAnalyzeButton.Text = MLoc 'Анализ ИИ' 'AI analysis'
-    $pluginRemoveButton.Text = MLoc 'Удалить' 'Delete'
+    $pluginAnalyzeButton.Text = MLoc 'Проверить плагин с помощью ИИ' 'Review plugin with AI'
+    $pluginRemoveButton.Text = MLoc 'Удалить плагин' 'Delete plugin'
     $pluginStatus.Text = MLoc 'Перед включением проверьте исходники: мод работает с правами текущего пользователя.' 'Check the sources before enabling: a mod runs with the current user rights.'
     $storeHeading.Text = MLoc 'Каталог Dimobox' 'Dimobox catalog'
     $storeIntro.Text = MLoc 'Здесь появляются только моды, которые прошли ИИ-анализ исходников и отдельное одобрение владельца каталога.' 'Only mods that passed AI source analysis and separate catalog-owner approval appear here.'
@@ -1323,6 +1357,15 @@ function Update-ManagerLanguage {
     $storeInstallButton.Text = MLoc 'Скачать выбранный мод' 'Download selected mod'
     $storeSubmitButton.Text = MLoc 'Предложить мод владельцу' 'Suggest a mod to the owner'
     $storeSafety.Text = MLoc 'Одобренный мод всё равно выполняет код с правами текущей учётной записи; проверка не гарантирует безопасность.' 'An approved mod still runs code with the current account rights; review does not guarantee safety.'
+    foreach($item in @(
+        @{Row=$customRow; Column=2; Button=$installButton},
+        @{Row=$urlRow; Column=1; Button=$pluginCloneButton},
+        @{Row=$folderRow; Column=1; Button=$browseFolderButton}
+    )){
+        $button=$item.Button
+        $textWidth=[System.Windows.Forms.TextRenderer]::MeasureText($button.Text,$button.Font).Width
+        $item.Row.ColumnStyles[$item.Column].Width=$textWidth+$button.Padding.Horizontal+$button.Margin.Horizontal
+    }
 }
 $langBox.Add_SelectedIndexChanged({
     if (-not $langBox.SelectedItem) { return }

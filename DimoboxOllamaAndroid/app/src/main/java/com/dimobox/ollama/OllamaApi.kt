@@ -37,6 +37,8 @@ object OllamaApi {
     /** GET /api/tags → имена моделей. */
     fun fetchModels(base: String): List<String> {
         val conn = open(base, "/api/tags", "GET")
+        conn.readTimeout = 8000
+        conn.instanceFollowRedirects = false
         try {
             val code = conn.responseCode
             val text = conn.inputStream.bufferedReader().use { it.readText() }

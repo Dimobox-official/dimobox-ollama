@@ -1,15 +1,15 @@
-﻿param([string]$Model = '', [switch]$Legacy)
+﻿param([string]$Model = '', [switch]$Legacy, [string]$SessionId='')
 $ErrorActionPreference = 'Stop'
 if(!$Legacy){
- try {
-  $appearancePath=Join-Path $env:LOCALAPPDATA 'Dimobox Ollama\wpf-appearance.json'
-  $appearance=Get-Content -Raw -Encoding UTF8 -LiteralPath $appearancePath | ConvertFrom-Json
-  $wpf=Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat-WPF.ps1'
-  if($appearance.DefaultWindow -and (Test-Path -LiteralPath $wpf -PathType Leaf)){
-   & $wpf -Model $Model
+ $wpf=Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat-WPF.ps1'
+ if(Test-Path -LiteralPath $wpf -PathType Leaf){
+  try {
+   & $wpf -Model $Model -SessionId $SessionId
    return
+  } catch {
+   Write-Warning ('Не удалось открыть новый чат. Открывается классический режим. '+$_.Exception.Message)
   }
- }catch{}
+ }
 }
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -17,6 +17,7 @@ Add-Type -AssemblyName System.Net.Http
 Add-Type -AssemblyName System.Numerics
 $studyToolsPath=Join-Path $PSScriptRoot "Dimobox-StudyTools.ps1"
 if(Test-Path -LiteralPath $studyToolsPath){. $studyToolsPath}
+. (Join-Path $PSScriptRoot 'Dimobox-ChatAttachments.ps1')
 if(-not ('DimoboxChatSessionItem' -as [type])){Add-Type -TypeDefinition @'
 public sealed class DimoboxChatSessionItem {
  public string Id { get; set; }
@@ -227,7 +228,6 @@ function Apply-UiPalette($Palette){
 Apply-UiPalette (Get-Palette 'dark')
 $script:ThemeAnim=$null
 $script:ThemeTransitionReady=$false
-$script:HoverAnims=New-Object 'System.Collections.Generic.List[object]'
 $script:FocusAnims=New-Object 'System.Collections.Generic.List[object]'
 $script:FxTimer=New-Object System.Windows.Forms.Timer
 $script:FxTimer.Interval=20
@@ -240,14 +240,6 @@ $script:FxTimer.Add_Tick({
   foreach($k in $anim.Target.Keys){$palette[$k]=Get-BlendColor ([System.Drawing.Color]$anim.Start[$k]) ([System.Drawing.Color]$anim.Target[$k]) $t}
   try{Apply-ChatPalette $palette}catch{}
   if($anim.Step -ge 10){$script:ThemeAnim=$null}else{$stillAnimating=$true}
- }
- for($i=$script:HoverAnims.Count-1;$i -ge 0;$i--){
-  $h=$script:HoverAnims[$i]
-  $next=$h.Alpha+($h.Target-$h.Alpha)*0.35
-  if([math]::Abs($next-$h.Target) -lt 0.05){$next=$h.Target}
-  $h.Alpha=$next
-  if($h.List -and -not $h.List.IsDisposed){$h.List.Invalidate()}
-  if($next -eq $h.Target){$script:HoverAnims.RemoveAt($i)}else{$stillAnimating=$true}
  }
  for($i=$script:FocusAnims.Count-1;$i -ge 0;$i--){
   $f=$script:FocusAnims[$i]
@@ -390,16 +382,13 @@ function Register-UiListBox([System.Windows.Forms.ListBox]$List,[int]$ItemHeight
  $List.ItemHeight=$ItemHeight
  $List.IntegralHeight=$false
  $List.BorderStyle=[System.Windows.Forms.BorderStyle]::None
- $state=@{List=$List;Hover=-1;Alpha=0.0;Target=0.0}
  $uiPal=$script:Ui
  $blend=${function:Get-BlendColor}
  $roundPath=${function:New-RoundedPath}
- $hoverAnimations=$script:HoverAnims
- $fx=$script:FxTimer
  $List.Add_DrawItem({
   param($sender,$eventArgs)
-  if($eventArgs.Index -lt 0){return}
-  $list=$state.List
+  $list=[System.Windows.Forms.ListBox]$sender
+  if($eventArgs.Index -lt 0 -or $eventArgs.Index -ge $list.Items.Count){return}
   $g=$eventArgs.Graphics
   $bgBrush=New-Object System.Drawing.SolidBrush($list.BackColor)
   try{$g.FillRectangle($bgBrush,$eventArgs.Bounds)}finally{$bgBrush.Dispose()}
@@ -410,7 +399,6 @@ function Register-UiListBox([System.Windows.Forms.ListBox]$List,[int]$ItemHeight
   if($rect.Width -gt 4 -and $rect.Height -gt 4){
    $fill=$null
    if($isSelected){$fill=& $blend $list.BackColor $uiPal.Accent 0.30}
-   elseif($eventArgs.Index -eq $state.Hover -and $state.Alpha -gt 0){$fill=& $blend $list.BackColor $uiPal.Hover $state.Alpha}
    if($fill){
     $path=& $roundPath $rect 8
     $fillBrush=New-Object System.Drawing.SolidBrush($fill)
@@ -426,12 +414,6 @@ function Register-UiListBox([System.Windows.Forms.ListBox]$List,[int]$ItemHeight
   $textRect=New-Object System.Drawing.Rectangle(($rect.X+14),$rect.Y,($rect.Width-26),$rect.Height)
   [System.Windows.Forms.TextRenderer]::DrawText($g,$title,$list.Font,$textRect,$uiPal.Text,([System.Windows.Forms.TextFormatFlags]::Left -bor [System.Windows.Forms.TextFormatFlags]::VerticalCenter -bor [System.Windows.Forms.TextFormatFlags]::EndEllipsis))
  }.GetNewClosure())
- $List.Add_MouseMove({
-  param($sender,$eventArgs)
-  $idx=$state.List.IndexFromPoint($eventArgs.Location)
-  if($idx -ne $state.Hover){$state.Hover=$idx;$state.Target=if($idx -ge 0){1.0}else{0.0};if($idx -ge 0 -and $state.Alpha -lt 0.2){$state.Alpha=0.2};if(!$hoverAnimations.Contains($state)){[void]$hoverAnimations.Add($state)};$fx.Start()}
- }.GetNewClosure())
- $List.Add_MouseLeave({$state.Hover=-1;$state.Target=0.0;if(!$hoverAnimations.Contains($state)){[void]$hoverAnimations.Add($state)};$fx.Start()}.GetNewClosure())
 }
 function New-RoundedField([System.Windows.Forms.Control]$Inner,[int]$Radius=10){
  $panel=New-Object System.Windows.Forms.Panel
@@ -502,18 +484,25 @@ $terminalMenu=$toolsMenu.DropDownItems.Add('Терминал в папке пр�
 $themeMenu=$viewMenu.DropDownItems.Add('Тема');foreach($theme in $script:Themes){$themeItem=$themeMenu.DropDownItems.Add($theme.Name);$themeObject=$theme;$themeItem.Add_Click({if($themeObject){$themeBox.SelectedItem=$themeObject}}.GetNewClosure())}
 $managerMenu=$menu.Items.Add((L 'Управление' 'Manage'))
 $managerMenu.Add_Click({Show-ChatManager})
-$wpfMenu=$viewMenu.DropDownItems.Add((L 'Новый интерфейс WPF (предпросмотр)…' 'New WPF interface (preview)…'))
+$wpfMenu=$viewMenu.DropDownItems.Add((L 'Вернуться в новый чат' 'Return to the new chat'))
 $wpfMenu.Add_Click({
+ if($script:Busy){
+  $status.Text='Перед переключением дождитесь ответа.'
+  return
+ }
  try {
   Save-CurrentSession
   $path=Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat-WPF.ps1'
-  Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -WindowStyle Hidden -ArgumentList "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$path`""
+  $arguments='-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "'+$path+'"'
+  if($script:Current.Id -match '^[a-fA-F0-9]{32}$'){$arguments+=' -SessionId '+$script:Current.Id}
+  Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -ArgumentList $arguments
+  $form.Close()
  }catch{$status.Text=$_.Exception.Message}
 })
 $quickMenu=$menu.Items.Add((L 'Действия' 'Actions'))
 $quickMenu.Add_DropDownOpening({Update-QuickActionMenu})
 $gamesMenu=$menu.Items.Add((L 'Игры' 'Games'))
-$neonTrackMenu=$gamesMenu.DropDownItems.Add((L 'Неоновая трасса' 'Neon Track'))
+$neonTrackMenu=$gamesMenu.DropDownItems.Add((L '3D-демо · Неоновая трасса' '3D demo · Neon Track'))
 $neonTrackMenu.Add_Click({
  $game=@(
   (Join-Path $PSScriptRoot 'neon-track.html'),
@@ -662,6 +651,13 @@ $workspaceHeading=New-Object System.Windows.Forms.Label
 $workspaceHeading.Text='Рабочая область';$workspaceHeading.Font=(New-UiFont 13 $true)
 $workspaceHeading.Dock='Fill';$workspaceHeading.TextAlign='MiddleLeft';$workspaceHeading.MinimumSize=[System.Drawing.Size]::new(0,38)
 $workspaceLayout.Controls.Add($workspaceHeading,0,0);$workspaceLayout.SetColumnSpan($workspaceHeading,2)
+$workspacePlugins=New-Object System.Windows.Forms.Button
+$workspacePlugins.Text=(L 'Плагины' 'Plugins')
+$workspacePlugins.Dock='Fill'
+$workspacePlugins.MinimumSize=[System.Drawing.Size]::new(0,34)
+Register-UiButton $workspacePlugins 'surface' 8
+$workspaceLayout.Controls.Add($workspacePlugins,0,8);$workspaceLayout.SetColumnSpan($workspacePlugins,2)
+$workspacePlugins.Add_Click({Show-ChatManager -Plugins})
 
 $script:WorkspaceRequested=$true
 function Update-WorkspacePanel {
@@ -952,8 +948,11 @@ $composerGrid.Controls.Add($footerGrid,0,1)
 $voiceButton.Text='Диктовка'
 $voiceButton.Margin=[System.Windows.Forms.Padding]::new(3,4,3,0)
 $footerGrid.Controls.Add($voiceButton,4,0)
-$addButton=New-Object System.Windows.Forms.Button;$addButton.Text='+'
-$addButton.Font=(New-UiFont 15 $true)
+$addButton=New-Object System.Windows.Forms.Button
+$addButton.Text=[string][char]0xE723
+$addButton.AccessibleName=(L 'Прикрепить файлы' 'Attach files')
+$script:AttachmentToolTip.SetToolTip($addButton,$addButton.AccessibleName)
+$addButton.Font=[System.Drawing.Font]::new('Segoe MDL2 Assets',13)
 $addButton.Dock='Fill';$addButton.Margin=New-Object System.Windows.Forms.Padding(0,4,6,0)
 Register-UiButton $addButton 'surface' 9
 $footerGrid.Controls.Add($addButton,0,0)
@@ -967,14 +966,20 @@ $status.Dock='Fill';$status.AutoEllipsis=$true;$status.Font=(New-UiFont 9)
 $status.TextAlign=[System.Drawing.ContentAlignment]::MiddleLeft
 $status.Margin=New-Object System.Windows.Forms.Padding(6,0,6,0)
 $footerGrid.Controls.Add($status,2,0)
-$applyButton=New-Object System.Windows.Forms.Button;$applyButton.Text='Применить'
+$applyButton=New-Object System.Windows.Forms.Button
+$applyButton.Text=[string][char]0xE73E
+$applyButton.AccessibleName=(L 'Применить изменения' 'Apply changes')
+$script:AttachmentToolTip.SetToolTip($applyButton,$applyButton.AccessibleName)
 $applyButton.Dock='Fill';$applyButton.Margin=New-Object System.Windows.Forms.Padding(6,4,6,0);$applyButton.Enabled=$false
-$applyButton.Font=(New-UiFont 9.5 $true)
+$applyButton.Font=[System.Drawing.Font]::new('Segoe MDL2 Assets',13)
 Register-UiButton $applyButton 'surface' 9
 $footerGrid.Controls.Add($applyButton,3,0)
-$sendButton=New-Object System.Windows.Forms.Button;$sendButton.Text='Отправить'
+$sendButton=New-Object System.Windows.Forms.Button
+$sendButton.Text=[string][char]0xE724
+$sendButton.AccessibleName=(L 'Отправить' 'Send')
+$script:AttachmentToolTip.SetToolTip($sendButton,$sendButton.AccessibleName)
 $sendButton.Dock='Fill';$sendButton.Margin=New-Object System.Windows.Forms.Padding(0,4,0,0)
-$sendButton.Font=(New-UiFont 10 $true)
+$sendButton.Font=[System.Drawing.Font]::new('Segoe MDL2 Assets',13)
 Register-UiButton $sendButton 'accent' 9
 $internetButton=[System.Windows.Forms.Button]::new()
 $internetButton.Dock='Fill';$internetButton.Margin=[System.Windows.Forms.Padding]::new(0,4,4,0)
@@ -1008,35 +1013,6 @@ $modelTimer=New-Object System.Windows.Forms.Timer;$modelTimer.Interval=250
 $pullTimer=New-Object System.Windows.Forms.Timer;$pullTimer.Interval=500
 $fadeTimer=New-Object System.Windows.Forms.Timer;$fadeTimer.Interval=15
 $fadeTimer.Add_Tick({$form.Opacity=[math]::Min(1.0,$form.Opacity+0.09);if($form.Opacity -ge 1){$fadeTimer.Stop()}})
-
-function Import-PdfLib {
- if($script:PdfLibLoaded){return}
- $required=@('System.Runtime.CompilerServices.Unsafe.dll','System.Buffers.dll','System.Numerics.Vectors.dll','System.Memory.dll','Microsoft.Bcl.HashCode.dll','UglyToad.PdfPig.Tokens.dll','UglyToad.PdfPig.Core.dll','UglyToad.PdfPig.Fonts.dll','UglyToad.PdfPig.Tokenization.dll','UglyToad.PdfPig.DocumentLayoutAnalysis.dll','UglyToad.PdfPig.Package.dll','UglyToad.PdfPig.dll')
- foreach($name in $required){$path=Join-Path $PSScriptRoot $name;if(-not (Test-Path -LiteralPath $path)){throw "Не найдена библиотека чтения PDF: $name"};$null=[System.Reflection.Assembly]::LoadFrom($path)}
- $script:PdfLibLoaded=$true
-}
-function Read-PdfText([string]$Path,[int]$MaxChars=250000){
- Import-PdfLib
- $document=[UglyToad.PdfPig.PdfDocument]::Open($Path)
- try{$builder=New-Object System.Text.StringBuilder;$count=0;foreach($page in $document.GetPages()){if($count -ge 250 -or $builder.Length -ge $MaxChars){break};$remaining=$MaxChars-$builder.Length;$pageText=[string]$page.Text;if($pageText.Length -gt $remaining){$pageText=$pageText.Substring(0,$remaining)};[void]$builder.AppendLine($pageText);$count++};$text=$builder.ToString().Trim();if(-not $text){return "[В PDF не найден текстовый слой. Похоже, это скан; добавь страницы как изображения и выбери модель со зрением для распознавания.]"};if($document.NumberOfPages -gt $count -or $text.Length -ge $MaxChars){$text+="`n[Извлечено до $MaxChars символов и $count страниц.]"};return $text}finally{$document.Dispose()}
-}
-function Read-ZipXml([System.IO.Compression.ZipArchive]$Zip,[string]$EntryName){
- $entry=$Zip.GetEntry($EntryName);if(-not $entry){return $null};if($entry.Length -gt 200MB){throw "Часть Office-документа слишком велика для чтения: $EntryName"}
- $stream=$entry.Open();$settings=New-Object System.Xml.XmlReaderSettings;$settings.DtdProcessing=[System.Xml.DtdProcessing]::Prohibit;$settings.XmlResolver=$null
- try{$reader=[System.Xml.XmlReader]::Create($stream,$settings);try{$doc=New-Object System.Xml.XmlDocument;$doc.XmlResolver=$null;$doc.Load($reader);return $doc}finally{$reader.Dispose()}}finally{$stream.Dispose()}
-}
-function Read-OfficeText([string]$Path,[int]$MaxChars=250000){
- Add-Type -AssemblyName System.IO.Compression.FileSystem
- $zip=[System.IO.Compression.ZipFile]::OpenRead($Path)
- try{
-  if($zip.Entries.Count -gt 20000 -or (($zip.Entries|Measure-Object -Property Length -Sum).Sum -gt 2GB)){throw 'Office-файл превышает лимит распакованного содержимого (2 ГБ).'}
-  $extension=[System.IO.Path]::GetExtension($Path).ToLowerInvariant();$builder=New-Object System.Text.StringBuilder
-  if($extension -eq '.docx'){$doc=Read-ZipXml $zip 'word/document.xml';if($doc){foreach($p in $doc.SelectNodes("//*[local-name()='p']")){$parts=@($p.SelectNodes(".//*[local-name()='t']")|ForEach-Object {$_.InnerText});if($parts.Count){[void]$builder.AppendLine(($parts -join ''))}}}}
-  elseif($extension -eq '.pptx'){$slides=@($zip.Entries|Where-Object {$_.FullName -match '^ppt/slides/slide\d+\.xml$'}|Sort-Object {[int]([regex]::Match($_.FullName,'slide(\d+)').Groups[1].Value)});foreach($slide in $slides){$doc=Read-ZipXml $zip $slide.FullName;if($doc){$nodes=@($doc.SelectNodes("//*[local-name()='t']")|ForEach-Object {$_.InnerText});[void]$builder.AppendLine(($nodes -join ' '))}}}
-  elseif($extension -eq '.xlsx'){$shared=@();$strings=Read-ZipXml $zip 'xl/sharedStrings.xml';if($strings){$shared=@($strings.SelectNodes("//*[local-name()='si']")|ForEach-Object {$_.InnerText})};$sheets=@($zip.Entries|Where-Object {$_.FullName -match '^xl/worksheets/sheet\d+\.xml$'}|Sort-Object {[int]([regex]::Match($_.FullName,'sheet(\d+)').Groups[1].Value)});foreach($sheet in $sheets){$doc=Read-ZipXml $zip $sheet.FullName;if($doc){foreach($row in $doc.SelectNodes("//*[local-name()='row']")){$cells=New-Object System.Collections.Generic.List[string];foreach($cell in $row.SelectNodes("./*[local-name()='c']")){$v=$cell.SelectSingleNode("./*[local-name()='v']");$value=if($cell.GetAttribute('t') -eq 's' -and $v -and [int]$v.InnerText -lt $shared.Count){$shared[[int]$v.InnerText]}elseif($v){$v.InnerText}else{''};$cells.Add([string]$value)};if($cells.Count){[void]$builder.AppendLine(($cells -join "`t"))}}}}}
-  $text=$builder.ToString().Trim();if(-not $text){return "[В $([IO.Path]::GetExtension($Path)) не удалось извлечь текст.]"};if($text.Length -gt $MaxChars){$text=$text.Substring(0,$MaxChars)+"`n[Текст документа ограничен $MaxChars символами.]"};return $text
- }finally{$zip.Dispose()}
-}
 
 function Update-NativeChatTheme {
  if(-not $form.IsHandleCreated){return}
@@ -1151,6 +1127,7 @@ function Save-ThemeSetting([string]$Key){
 
 function Save-CurrentSession {
  if(-not $script:Current){return}
+ $script:Current | Add-Member -NotePropertyName Draft -NotePropertyValue $inputBox.Text -Force
  $script:Current.Updated=(Get-Date).ToString('o')
  $file=Join-Path $script:DataRoot ($script:Current.Id+'.json')
  $json=ConvertTo-Json -InputObject $script:Current -Depth 30
@@ -1399,6 +1376,11 @@ function Draw-TranscriptItem($EventArgs){
 }
 function Add-TranscriptLine([string]$Speaker,[string]$Text,[string[]]$Images=@()){
  $role=if($Speaker -eq 'Вы'){'user'}elseif($Speaker -eq 'Dimobox'){'assistant'}else{'system'}
+ $notes=@()
+ if($role -eq 'assistant'){
+  $notes=@([regex]::Matches($Text,'(?is)<work_note>(.*?)</work_note>') | ForEach-Object {$_.Groups[1].Value.Trim()})
+  $Text=[regex]::Replace($Text,'(?is)<(think|work_note)>.*?(?:</\1>|$)','').Trim()
+ }
  $previousTop=$transcript.TopIndex
  $parts=@($Text)
  if($Text.Length -gt 300 -or ([regex]::Matches($Text,'\n').Count -gt 5) -or ($Images.Count -and $Text.Length -gt 100)){
@@ -1420,6 +1402,11 @@ function Add-TranscriptLine([string]$Speaker,[string]$Text,[string[]]$Images=@()
   for($i=0;$i -lt $parts.Count;$i++){
    $rowImages=if($i -eq $parts.Count-1){@($Images | Where-Object {$_})}else{@()}
    $index=$transcript.Items.Add([pscustomobject]@{Role=$role;Speaker=$Speaker;Text=$parts[$i];Images=@($rowImages | Where-Object {$_})})
+  }
+  if($notes.Count){
+   $index=$transcript.Items.Add([pscustomobject]@{
+    Role='system';Speaker=(L 'Ход работы' 'Work summary');Text=($notes -join [Environment]::NewLine);Images=@()
+   })
   }
  }finally{$transcript.EndUpdate()}
  if($index -gt 0){
@@ -1508,6 +1495,7 @@ function Refresh-Sessions {
 }
 function Load-Session($Item){
  if(-not $Item){return};$script:Current=$Item.Data
+ $inputBox.Text=[string]$script:Current.Draft
  $activeChatLabel.Text=if($script:Current.Title){[string]$script:Current.Title}else{'Новый чат'}
  $script:PendingEdits=@();$applyButton.Enabled=$false
  if(-not $script:Current.Messages){$script:Current | Add-Member Messages @() -Force}
@@ -1521,6 +1509,9 @@ function Load-Session($Item){
  Update-AttachedLabel
 }
 function New-Session {
+ Save-CurrentSession
+ $inputBox.Clear()
+ $script:Attached.Clear()
  $script:Current=[pscustomobject]@{Id=[guid]::NewGuid().ToString('N');Title='Новый чат';Model=[string]$modelBox.SelectedItem;Workspace='';Attachments=@();Messages=@();Created=(Get-Date).ToString('o');Updated=(Get-Date).ToString('o')}
  $activeChatLabel.Text='Новый чат'
  Save-CurrentSession;Refresh-Sessions
@@ -1555,43 +1546,6 @@ function Update-AttachedLabel {
 function Add-Files([string[]]$Paths){
  foreach($p in $Paths){if((Test-Path -LiteralPath $p -PathType Leaf) -and -not $script:Attached.Contains($p)){if($script:Attached.Count -ge 100){$status.Text='За раз можно прикрепить до 100 файлов.';break};[void]$script:Attached.Add($p)}}
  Update-AttachedLabel
-}
-function Read-LargeTextExcerpt([string]$Path,[int]$MaxChars=250000){
- $info=Get-Item -LiteralPath $Path;$sampleCount=16;$charsPerSample=[math]::Max(1024,[math]::Floor($MaxChars/$sampleCount));$stream=$null;$reader=$null
- try{
-  $stream=[System.IO.File]::Open($Path,[System.IO.FileMode]::Open,[System.IO.FileAccess]::Read,[System.IO.FileShare]::ReadWrite)
-  $head=New-Object byte[] 4;$headRead=$stream.Read($head,0,$head.Length);$encoding=[System.Text.Encoding]::UTF8
-  if($headRead -ge 2 -and $head[0] -eq 0xFF -and $head[1] -eq 0xFE){$encoding=[System.Text.Encoding]::Unicode}elseif($headRead -ge 2 -and $head[0] -eq 0xFE -and $head[1] -eq 0xFF){$encoding=[System.Text.Encoding]::BigEndianUnicode}
-  $builder=New-Object System.Text.StringBuilder;[void]$builder.AppendLine("--- $($info.Name) ($([math]::Round($info.Length/1GB,2)) ГБ; выборка из разных частей файла) ---")
-  for($i=0;$i -lt $sampleCount -and $builder.Length -lt $MaxChars;$i++){
-   $offset=if($info.Length -le 1MB){0L}else{[long][math]::Floor(($info.Length-$charsPerSample*2)*($i/($sampleCount-1)))}
-   if($encoding -eq [System.Text.Encoding]::Unicode -or $encoding -eq [System.Text.Encoding]::BigEndianUnicode){$offset=$offset-($offset%2)}
-   $stream.Position=[math]::Max(0L,$offset);$reader=New-Object System.IO.StreamReader($stream,$encoding,$false,4096,$true);$reader.DiscardBufferedData()
-   $remaining=[math]::Min($charsPerSample,$MaxChars-$builder.Length);$buffer=New-Object char[] $remaining;$read=$reader.Read($buffer,0,$buffer.Length);$reader.Dispose();$reader=$null
-   if($read -gt 0){$percent=if($info.Length){[math]::Round(100*$offset/$info.Length,1)}else{0};[void]$builder.AppendLine("`n[Фрагмент около $percent% файла]");[void]$builder.Append($buffer,0,$read)}
-  }
-  [void]$builder.AppendLine("`n[В модель передана ограниченная выборка, не весь файл. Для точного разбора укажи нужный диапазон, раздел или ключевые слова.]");return $builder.ToString()
- }finally{if($reader){$reader.Dispose()};if($stream){$stream.Dispose()}}
-}
-function Invoke-WindowsOcrText([string]$Path,[int]$MaxChars=60000){
- Add-Type -AssemblyName System.Runtime.WindowsRuntime -ErrorAction Stop
- $null=[Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime];$null=[Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime];$null=[Windows.Foundation.IAsyncOperation`1, Windows.Foundation, ContentType=WindowsRuntime];$null=[Windows.Graphics.Imaging.SoftwareBitmap, Windows.Foundation, ContentType=WindowsRuntime];$null=[Windows.Storage.Streams.RandomAccessStream, Windows.Storage.Streams, ContentType=WindowsRuntime]
- $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages();if(-not $engine){throw 'Windows не нашла установленный языковой пакет для распознавания текста. Добавь русский или английский пакет распознавания в параметрах Windows.'}
- $awaiterMethod=$null;foreach($method in [WindowsRuntimeSystemExtensions].GetMember('GetAwaiter')){if($method.GetParameters().Count -eq 1 -and $method.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'){$awaiterMethod=$method;break}};if(-not $awaiterMethod){throw 'Компонент OCR Windows недоступен.'}
- function Wait-OcrAsync($AsyncTask,$ResultType){$waiter=$awaiterMethod.MakeGenericMethod($ResultType).Invoke($null,@($AsyncTask));return $waiter.GetResult()}
- $fileStream=$null;$bitmap=$null
- try{$fullPath=[System.IO.Path]::GetFullPath($Path);$file=Wait-OcrAsync ([Windows.Storage.StorageFile]::GetFileFromPathAsync($fullPath)) ([Windows.Storage.StorageFile]);$fileStream=Wait-OcrAsync ($file.OpenAsync([System.Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream]);$decoder=Wait-OcrAsync ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($fileStream)) ([Windows.Graphics.Imaging.BitmapDecoder]);$bitmap=Wait-OcrAsync ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap]);if([math]::Max($bitmap.PixelWidth,$bitmap.PixelHeight) -gt $engine.MaxImageDimension){throw 'Изображение слишком большое для встроенного OCR Windows; уменьши его размер и попробуй снова.'};$result=Wait-OcrAsync ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult]);$text=[string]$result.Text;if($text.Length -gt $MaxChars){$text=$text.Substring(0,$MaxChars)+'`n[Распознанный текст изображения сокращён по лимиту.]'};return $text}finally{if($bitmap){$bitmap.Dispose()};if($fileStream){$fileStream.Dispose()}}
-}
-function Read-FileExcerpt([string]$Path,[int]$MaxChars=250000){
- $info=Get-Item -LiteralPath $Path
- $extension=$info.Extension.ToLowerInvariant()
- if($extension -in @('.png','.jpg','.jpeg','.webp')){return "[Изображение прикреплено: $($info.Name). Модель может видеть изображение либо получить распознанный текст, если просмотр изображений не поддерживается.]"}
- if($extension -eq '.pdf'){if($info.Length -gt 200MB){try{$text=Read-PdfText $Path ([math]::Min($MaxChars,60000));return "--- PDF $($info.Name) ($([math]::Round($info.Length/1MB,1)) МБ; извлечён сокращённый текст) ---`n$text"}catch{return "[PDF $($info.Name) весит $([math]::Round($info.Length/1MB,1)) МБ и не прочитался: $($_.Exception.Message)]"}};try{$text=Read-PdfText $Path $MaxChars;return "--- PDF $($info.Name) ---`n$text"}catch{return "[Не удалось прочитать PDF $($info.Name): $($_.Exception.Message)]"}}
- if($extension -in @('.docx','.pptx','.xlsx')){if($info.Length -gt 50MB){try{$text=Read-OfficeText $Path ([math]::Min($MaxChars,60000));return "--- Office $($info.Name) ($([math]::Round($info.Length/1MB,1)) МБ; извлечён сокращённый текст) ---`n$text"}catch{return "[Office-файл $($info.Name) весит $([math]::Round($info.Length/1MB,1)) МБ и не прочитался: $($_.Exception.Message)]"}};try{$text=Read-OfficeText $Path $MaxChars;return "--- Office $($info.Name) ---`n$text"}catch{return "[Не удалось прочитать Office-файл $($info.Name): $($_.Exception.Message)]"}}
- $allowed=@('.txt','.md','.csv','.json','.xml','.html','.htm','.log','.ps1','.py','.js','.ts','.tsx','.jsx','.cs','.java','.kt','.go','.rs','.cpp','.h','.c','.css','.yaml','.yml','.ini','.config','.sql','.toml','.sh','.bat','.psm1','.rtf')
- if($allowed -notcontains $extension){return "[Файл прикреплён: $($info.Name), $([math]::Round($info.Length/1MB,2)) МБ. Этот формат пока не преобразуется в текст.]"}
- if($info.Length -gt 500MB){return Read-LargeTextExcerpt $Path $MaxChars}
- $reader=New-Object System.IO.StreamReader($Path,$true);try{$chars=New-Object char[] $MaxChars;$n=$reader.Read($chars,0,$chars.Length);$text=[System.String]::new($chars,0,$n);if(-not $reader.EndOfStream){$text+="`n[Показан фрагмент файла; лимит $MaxChars символов]"};return "--- $($info.Name) ---`n$text"}finally{$reader.Dispose()}
 }
 function Save-DesktopScreenshot {
  $bounds=[System.Windows.Forms.SystemInformation]::VirtualScreen;if($bounds.Width -lt 1 -or $bounds.Height -lt 1){return $null}
@@ -1760,23 +1714,6 @@ function Apply-AssistantSandboxRequest([string]$Text){
  if(-not [bool]$prefs.AllowSandboxRun -and -not [bool]$prefs.AutoApproveAutopilot){return ($clean+"`n`n[Команда не запущена: включи разрешение Windows Sandbox в менеджере.]" ).Trim()}
  $started=Start-IsolatedSandboxCommand $request.Groups[1].Value;if(-not $started){return ($clean+"`n`n[Не удалось запустить песочницу: $($status.Text)]").Trim()};return $clean
 }
-function Get-ProjectContext([string]$Root,[string]$Question){
-  $settings=$null;try{$settings=Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json}catch{}
- $rootFull=[System.IO.Path]::GetFullPath($Root).TrimEnd('\');$canRead=[bool]$settings.AllowProjectRead
- if($settings.AllowFolder){$allowedRoot=[string]$settings.AllowedFolder;if(-not $allowedRoot -or -not (Test-Path -LiteralPath $allowedRoot -PathType Container)){return '[Чтение проекта выключено: выбрана разрешённая папка, но она недоступна.]'};$allowedFull=[System.IO.Path]::GetFullPath($allowedRoot).TrimEnd('\');if($rootFull -ine $allowedFull -and -not $rootFull.StartsWith($allowedFull+'\',[StringComparison]::OrdinalIgnoreCase)){return "[Чтение остановлено: папка проекта находится вне разрешённой папки $allowedFull.]"};$canRead=$true}
- if(-not $canRead){return "[Проект выбран: $Root. Чтение кода выключено в менеджере; включите разрешение на вкладке «Разрешения».]"}
- $extensions=@('.txt','.md','.csv','.json','.xml','.html','.htm','.log','.ps1','.py','.js','.ts','.tsx','.jsx','.cs','.java','.kt','.go','.rs','.cpp','.h','.c','.css','.yaml','.yml','.ini','.config','.sql','.toml','.sln','.csproj','.props','.targets','.xaml','.vue','.swift','.rb','.php','.sh','.bat','.pdf','.docx','.pptx','.xlsx')
- $files=@(Get-ChildItem -LiteralPath $Root -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $extensions -contains $_.Extension.ToLowerInvariant() -and $_.FullName -notmatch '[\\/](\.git|bin|obj|node_modules|\.vs|venv|\.venv|dist|build|packages|target|__pycache__)[\\/]' } | Select-Object -First 1000)
- $builder=New-Object System.Text.StringBuilder
- [void]$builder.AppendLine("Автоматический контекст папки проекта $Root. Это не вложения пользователя. Текстовых файлов обнаружено: $($files.Count).")
- foreach($f in $files){$rel=$f.FullName.Substring($Root.TrimEnd('\').Length).TrimStart('\');[void]$builder.AppendLine("- $rel")}
- $terms=@($Question.ToLowerInvariant() -split '[^\p{L}\p{Nd}_-]+' | Where-Object {$_.Length -ge 3} | Select-Object -Unique)
- $ranked=@($files | ForEach-Object {$score=0;foreach($t in $terms){if($_.Name.ToLowerInvariant().Contains($t)){$score+=3};if($_.DirectoryName.ToLowerInvariant().Contains($t)){$score++}};[pscustomobject]@{File=$_;Score=$score}} | Where-Object {$_.Score -gt 0} | Sort-Object Score -Descending | Select-Object -First 32)
- $budget=120000
- foreach($entry in $ranked){if($budget -le 0){break};$f=$entry.File;try{$lim=[math]::Min(25000,$budget);$relative=$f.FullName.Substring($Root.TrimEnd('\').Length).TrimStart('\');if($f.Length -gt 5MB -or $f.Extension -in @('.pdf','.docx','.pptx','.xlsx')){$txt=Read-FileExcerpt $f.FullName $lim}else{$reader=New-Object System.IO.StreamReader($f.FullName,$true);try{$chars=New-Object char[] $lim;$n=$reader.Read($chars,0,$lim);$txt=[System.String]::new($chars,0,$n)}finally{$reader.Dispose()}};[void]$builder.AppendLine("`n--- $relative ---`n$txt");$budget-=$txt.Length}catch{}}
- if($budget -le 0){[void]$builder.AppendLine("`n[Контекст ограничен размером, часть исходников не приложена.]`n")}
- return $builder.ToString()
-}
 function Get-FileEdits([string]$Text){
  $result=New-Object System.Collections.Generic.List[object]
  foreach($m in [regex]::Matches($Text,'(?s)```dimobox-file\s+path=([^\r\n]+)\r?\n(.*?)\r?\n```')){$result.Add([pscustomobject]@{Path=$m.Groups[1].Value.Trim();Content=$m.Groups[2].Value})}
@@ -1809,7 +1746,7 @@ function Get-ExternalBytes([string]$Url,[long]$MaximumBytes){
   $hostName=$uri.DnsSafeHost.ToLowerInvariant();if($hostName -in @('localhost','localhost.localdomain') -or $hostName.EndsWith('.local')){throw 'Локальные адреса заблокированы.'}
   try{$ipLiteral=$null;if([System.Net.IPAddress]::TryParse($hostName,[ref]$ipLiteral)){$addresses=@($ipLiteral)}else{$addresses=@([System.Net.Dns]::GetHostAddresses($hostName))}}catch{throw 'Не удалось проверить адрес сайта.'}
   foreach($ip in $addresses){if($ip.IsIPv4MappedToIPv6){$ip=$ip.MapToIPv4()};$bytes=$ip.GetAddressBytes();$blocked=$ip.IsLoopback -or $ip.IsIPv6LinkLocal -or $ip.IsIPv6SiteLocal -or $ip.IsIPv6Multicast;if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6){$blocked=$blocked -or (($bytes[0] -band 0xfe) -eq 0xfc)};if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork){$blocked=$blocked -or $bytes[0] -eq 0 -or $bytes[0] -eq 10 -or $bytes[0] -eq 127 -or $bytes[0] -ge 224 -or ($bytes[0] -eq 169 -and $bytes[1] -eq 254) -or ($bytes[0] -eq 172 -and $bytes[1] -ge 16 -and $bytes[1] -le 31) -or ($bytes[0] -eq 192 -and $bytes[1] -eq 168) -or ($bytes[0] -eq 100 -and $bytes[1] -ge 64 -and $bytes[1] -le 127)};if($blocked){throw 'Локальные и частные IP-адреса заблокированы.'}}
-  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.37');$response=$null
+  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.42');$response=$null
   try{$response=$client.SendAsync($request,[System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult();$code=[int]$response.StatusCode
    if($code -in @(301,302,303,307,308)){if($hop -ge 5 -or -not $response.Headers.Location){throw 'Слишком много перенаправлений.'};$next=$response.Headers.Location;if(-not $next.IsAbsoluteUri){$next=[Uri]::new($uri,$next)};$currentUrl=$next.AbsoluteUri;continue}
    $null=$response.EnsureSuccessStatusCode();if($response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -gt $MaximumBytes){throw 'Ответ сайта превышает установленный лимит размера.'}
@@ -1925,8 +1862,8 @@ function Hide-ChatManager {
  Update-ChatInternetButton
  if(!$script:Busy){Update-ModelList;$inputBox.Focus()}
 }
-function Show-ChatManager([switch]$Permissions){
- if($managerPanel.Visible -and !$Permissions){Hide-ChatManager;return}
+function Show-ChatManager([switch]$Permissions,[switch]$Plugins){
+ if($managerPanel.Visible -and !$Permissions -and !$Plugins){Hide-ChatManager;return}
  try{
   if(!$script:ManagerModule){
    $source=Join-Path $PSScriptRoot 'Dimobox-Ollama-Manager.ps1'
@@ -1946,6 +1883,7 @@ function Show-ChatManager([switch]$Permissions){
   $managerPanel.Visible=$true
   $managerMenu.Text=(L 'Вернуться в чат' 'Back to chat')
   if($Permissions){& $script:ManagerModule {$tabs.SelectedTab=$permissionsPage}}
+  if($Plugins){& $script:ManagerModule {$tabs.SelectedTab=$pluginsPage}}
  }catch{
   $managerPanel.Visible=$false
   $split.Visible=$true
@@ -2327,6 +2265,29 @@ function Send-Message {
  $userText=$inputBox.Text.Trim()
  if($userText -match '^/stop$'){if($script:AgentSteps -gt 0 -or $script:Busy){$script:AgentStop=$true;$script:AgentSteps=0;$status.Text=(L 'Автопилот остановлен пользователем.' 'Autopilot stopped by the user.');Add-TranscriptLine (L 'Автопилот' 'Autopilot') (L 'Остановлен командой /stop. Текущий ответ модели ещё завершится, но новых шагов не будет.' 'Stopped with /stop. The current model reply will still finish, but no further steps will run.')};$inputBox.Clear();return}
  if($script:Busy){return};if(-not $userText){return}
+ if($userText -match '^/project-(files|read(?:\s+(.+)))$'){
+  $path=$Matches[2];$list=$Matches[1] -eq 'files'
+  $prefs=$null;try{$prefs=Get-Content -Raw -Encoding UTF8 -LiteralPath $script:SettingsPath | ConvertFrom-Json}catch{}
+  $reply=Get-ProjectContext $script:Current.Workspace $userText $prefs -ListOnly:$list -ReadFile $path
+  Add-TranscriptLine 'Вы' $userText
+  Add-TranscriptLine 'Dimobox' $reply
+  $script:Current.Messages=@($script:Current.Messages)+@(@{role='user';content=$userText;local_only=$true},@{role='assistant';content=$reply;local_only=$true})
+  $inputBox.Clear()
+  Save-CurrentSession
+  return
+ }
+ if($userText -match '^/image(?:-server)?\s+'){
+  $wpf=Join-Path $PSScriptRoot 'Dimobox-Ollama-Chat-WPF.ps1'
+  if(!(Test-Path -LiteralPath $wpf -PathType Leaf)){$status.Text='Не найдено окно WPF для генерации изображений.';return}
+  try{
+   Save-CurrentSession
+   $arguments='-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "'+$wpf+'" -RunImageCommand'
+   if($script:Current.Id -match '^[a-f0-9]{32}$'){$arguments+=' -SessionId '+$script:Current.Id}
+   Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -ArgumentList $arguments
+   $form.Close()
+  }catch{$status.Text=$_.Exception.Message}
+  return
+ }
  if($userText -match '^/help$|^/\?$'){$status.Text='/new, /build, /screen, /sandbox run <команда>, /sandbox read, /browse, /github, /git …, /mouse move|left|right|scroll|drag, /type <текст>, /key <клавиша>, /allow all, /stop — остановить автопилот';return}
  if($userText -match '^/new$'){New-Session;return}
  if($userText -match '^/allow\s+all$'){Set-AllPermissions;$inputBox.Clear();return}
@@ -2381,7 +2342,9 @@ function Send-Message {
  if($script:Attached.Count -eq 0){$content+="`n`n[К текущему сообщению пользователь не прикреплял файлы.]"}
  if($script:Current.Workspace -and (Test-Path -LiteralPath $script:Current.Workspace -PathType Container)){
   if($userText -match '(?i)проект|исходник|репозитори|файл|код|сборк|собери|скомпилируй|project|source|repository|code|\bbuild\b|\bfile\b|\.[a-z][a-z0-9]{0,8}\b'){
-   $content+="`n`n"+(Get-ProjectContext $script:Current.Workspace $userText)
+   $projectSettings=$null
+   try{$projectSettings=Get-Content -Raw -Encoding UTF8 -LiteralPath $script:SettingsPath | ConvertFrom-Json}catch{}
+   $content+="`n`n"+(Get-ProjectContext $script:Current.Workspace $userText $projectSettings)
   }
  }
  if(-not $script:Current.Messages){$script:Current.Messages=@()}
@@ -2414,7 +2377,11 @@ $modelTimer.Add_Tick({
    }
   }
   $answer=Apply-AssistantSandboxRequest $answer;$answer=Apply-AssistantMouseActions $answer;$answer=Apply-AssistantKeyboardActions $answer;$answer=Apply-AssistantBrowseRequest $answer;$answer=Apply-AssistantScreenRequest $answer
-  if($toolsUsed.Count){$answer+="`n`n"+(L 'Ход работы' 'Work summary')+': '+(($toolsUsed | Select-Object -Unique) -join ' → ')}
+  $answer=[regex]::Replace($answer,'(?is)<think>.*?(?:</think>|$)','').Trim()
+  if($toolsUsed.Count){
+   $trace=for($i=0;$i -lt $toolsUsed.Count;$i++){('{0}. {1}' -f ($i+1),$toolsUsed[$i])}
+   $answer+=[Environment]::NewLine+'<work_note>'+($trace -join [Environment]::NewLine)+'</work_note>'
+  }
   Add-TranscriptLine 'Dimobox' $answer;$settings=$null;try{$settings=Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json}catch{}
  $script:PendingEdits=Get-FileEdits $answer;$applyButton.Enabled=([bool]$settings.AllowProjectEdit -and $script:PendingEdits.Count -gt 0 -and $script:Current.Workspace -and (Test-Path -LiteralPath $script:Current.Workspace -PathType Container))
  if($script:PendingEdits.Count -gt 0 -and -not $settings.AllowProjectEdit){$status.Text='Код подготовлен. Разрешите запись в менеджере, чтобы применить файл.'}
@@ -2441,7 +2408,8 @@ function Start-ModelRequest([string]$UserText,[string[]]$Images,[string]$StatusT
  $exactStudy=$null
  if(!$Images.Count -and $script:StudyRequestPattern){
   $exactStudy=Get-ExplicitStudyEquation $UserText
-  if(!$exactStudy){$exactStudy=Get-ExplicitStudyGeometry $UserText}
+  if(!$exactStudy){$exactStudy=Get-ExplicitStudyParabola $UserText}
+ if(!$exactStudy){$exactStudy=Get-ExplicitStudyGeometry $UserText}
  }
  if(!$exactStudy -and !$Images.Count -and $script:StudyRequestPattern -and $UserText -match '(?<![\d/])([+-]?\d{1,12}/[+-]?\d{1,12})\s*([+−*×÷/-])\s*([+-]?\d{1,12}/[+-]?\d{1,12})(?![\d/])'){
   $symbol=$Matches[2].Replace('−','-').Replace('×','*').Replace('÷','/')
@@ -2494,7 +2462,7 @@ if([bool]$settings.AllowKeyboardInput){$sys+=' Доступен ввод с кл
   $sys+=' Если пользователь просит создать или установить тему Dimobox, выбери цвета и выведи отдельной строкой [[theme:{"title":"Имя темы","background":"#181818","surface":"#282828","accent":"#A94412"}]]. Приложение само сохранит и применит её. Все цвета строго #RRGGBB; фон и панели оба тёмные или оба светлые, акцент достаточно тёмный для белого текста. Для этого действия не используй команды и файлы.'
  }
  foreach($pluginPrompt in $script:PluginApi.Prompts){$sys+="`n$pluginPrompt"}
-  $apiMessages=@(@{role='system';content=$sys})+@($script:Current.Messages | Select-Object -Last 24 | ForEach-Object {
+  $apiMessages=@(@{role='system';content=$sys})+@($script:Current.Messages | Where-Object {!$_.local_only} | Select-Object -Last 24 | ForEach-Object {
    $turnText=[string]$_.content
    if($_.role -eq 'user'){$turnText=($turnText -split '(?:\r?\n){2}Проект [^\r\n]+; текстовых файлов обнаружено:',2)[0]}
    @{role=$_.role;content=$turnText}
@@ -2621,7 +2589,6 @@ for($round=0;$round -lt $maxRounds;$round++){
   $toolCallCount++
   if($toolCallCount -gt $maxCalls){$messages+=@(@{role='tool';tool_name=[string]$call.function.name;content='Достигнут лимит вызовов инструментов на один запрос.'});break}
   $toolName=[string]$call.function.name
-  $toolsUsed+=@($toolName)
   if($toolName -notin $allowedTools){$toolResult='Tool disabled for this chat.'}else{
   try{
    $toolResult=if($toolName -eq 'build_project' -and $buildResult){$buildResult}
@@ -2629,6 +2596,8 @@ for($round=0;$round -lt $maxRounds;$round++){
    if($toolName -eq 'build_project'){$buildResult=[string]$toolResult}
   }catch{$toolResult='Ошибка инструмента: '+$_.Exception.Message}
   }
+  $toolLine=([string]$toolResult -split '\r?\n',2)[0]
+  $toolsUsed+=@($toolName+' — '+$toolLine.Substring(0,[Math]::Min(240,$toolLine.Length)))
   if($toolName -eq 'video_frames' -and $toolResult -match '(?m)^FRAME:' -and -not $request.NoVisionFrames){
    $framePaths=@([regex]::Matches([string]$toolResult,'(?m)^FRAME:(.+)$')|ForEach-Object {$_.Groups[1].Value.Trim()}|Where-Object {Test-Path -LiteralPath $_ -PathType Leaf})
    if($framePaths.Count -gt 0){
@@ -2889,7 +2858,12 @@ $form.Add_Shown({
   if($script:PluginApi.Translations.ContainsKey($menuLabels[$i])){$menu.Items[$i].Text=[string]$script:PluginApi.Translations[$menuLabels[$i]]}
  }
  if($Model -and $modelBox.Items.Contains($Model)){$modelBox.SelectedItem=$Model}elseif($modelBox.Items.Count -gt 0){$modelBox.SelectedIndex=0}
- Refresh-Sessions;if($sessionList.Items.Count -gt 0){$sessionList.SelectedIndex=0}else{New-Session};Queue-ShowFirstUserMessage
+ Refresh-Sessions
+ if($sessionList.Items.Count -gt 0){
+  $requested=$sessionList.Items | Where-Object Id -eq $SessionId | Select-Object -First 1
+  if($requested){$sessionList.SelectedItem=$requested}else{$sessionList.SelectedIndex=0}
+ }else{New-Session}
+ Queue-ShowFirstUserMessage
  $script:ThemeTransitionReady=$true
 })
 [void]$form.ShowDialog()

@@ -10,7 +10,8 @@ body { margin: 0; height: 100dvh; overflow: hidden; background: #101528; color: 
 canvas { display: block; width: 100%; height: 100%; touch-action: none }
 header { position: absolute; inset: 20px 20px auto; display: flex; justify-content: space-between; gap: 12px; pointer-events: none }
 header span, header strong { padding: .6em .8em; background: #121b32; border-radius: 12px }
-aside { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 28px; background: #101528bb }
+aside { position: absolute; inset: 0; overflow: auto; padding: clamp(18px, 5vw, 48px); background: #101528df }
+aside > div { max-width: 520px; margin: max(42px, 9vh) auto 0; text-align: center }
 aside[hidden] { display: none }
 h1 { margin: 0; font-size: clamp(32px, 7vw, 64px) }
 p { max-width: 32ch; margin: 12px auto 24px; color: #e0e9fa }
@@ -18,17 +19,52 @@ button { touch-action: manipulation; border: 0; border-radius: 16px; padding: .7
 nav { position: absolute; inset: auto 20px max(16px, env(safe-area-inset-bottom)) 20px; display: flex; gap: 12px }
 nav button { flex: 1; background: #22304c; color: #fff }
 nav[hidden] { display: none }
+.eyebrow { color: #87e9e9; margin: 0 auto 10px; font-size: 13px }
+details { margin: 20px auto 0; padding: 12px 16px; max-width: 440px; border-radius: 12px; text-align: left; background: #18243a }
+summary { cursor: pointer; color: #e4f6ff; font-weight: 600 }
+details p { max-width: none; margin: 8px 0; font-size: 14px; line-height: 1.5 }
+code { overflow-wrap: anywhere; color: #87e9e9 }
+button:focus-visible, summary:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
 </style>
 </head>
 <body>
 <canvas id="scene" aria-hidden="true"></canvas>
-<header><strong>Неоновая трасса</strong><span id="score">0 м</span></header>
+<header><strong id="hud">Неоновая трасса</strong><span id="score">0 м</span></header>
 <nav id="controls" hidden><button id="left">← Влево</button><button id="right">Вправо →</button></nav>
-<aside id="menu"><div><h1 id="heading">Неоновая трасса</h1><p id="hint">Меняй полосу и объезжай оранжевые кубы.</p><button id="play">Играть</button></div></aside>
+<aside id="menu"><div>
+  <div class="eyebrow" id="demoLabel">Демонстрация 3D</div>
+  <h1 id="heading">Неоновая трасса</h1>
+  <p id="hint">Меняй полосу стрелками или кнопками и объезжай оранжевые кубы.</p>
+  <button id="play">Играть</button>
+  <details>
+    <summary id="recipeTitle">Модель и настройки</summary>
+    <p id="modelNote">Новая сцена и свет подготовлены с Gemma 4 E4B в Ollama и проверены вручную. Исходная механика трассы сохранена.</p>
+    <p><code>gemma4:e4b · temperature 0.25 · top_p 0.9 · num_ctx 8192 · num_predict 1800 · seed 42 · think false</code></p>
+    <p id="promptExample">Пример запроса: «Нарисуй трассу в сумерках для офлайн-игры на Canvas. Используй перспективу, бирюзовую машину и оранжевые препятствия. Верни одну функцию draw().»</p>
+  </details>
+</div></aside>
 <script>
 const canvas = document.querySelector('#scene');
 const ctx = canvas.getContext('2d');
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
+const ru = navigator.language.toLowerCase().startsWith('ru');
+const copy = ru
+  ? {title: 'Неоновая трасса', units: ' м', end: 'Заезд завершён', result: 'Твой результат — ', retry: 'Ещё раз'}
+  : {title: 'Neon Track', units: ' m', end: 'Run complete', result: 'Your result — ', retry: 'Play again'};
+if (!ru) {
+  document.documentElement.lang = 'en';
+  document.title = copy.title;
+  ui.heading.textContent = ui.hud.textContent = copy.title;
+  ui.score.textContent = '0' + copy.units;
+  ui.demoLabel.textContent = '3D demo';
+  ui.hint.textContent = 'Use the arrow keys or touch buttons to dodge the orange cubes.';
+  ui.play.textContent = 'Play';
+  ui.left.textContent = '← Left';
+  ui.right.textContent = 'Right →';
+  ui.recipeTitle.textContent = 'Model and settings';
+  ui.modelNote.textContent = 'The updated scene and lighting were made with Gemma 4 E4B in Ollama and reviewed manually. The original racing mechanics are unchanged.';
+  ui.promptExample.textContent = 'Prompt example: “Draw a dusk racetrack for an offline Canvas game. Use perspective, a cyan car and orange obstacles. Return a single draw() function.”';
+}
 const lanes = [-2.4, 0, 2.4];
 let width, height, lane = 1, position = 0, distance = 0, nextSpawn = 0;
 let blocks = [], running = false, previousTime = 0;
@@ -79,32 +115,69 @@ function step(dt) {
     nextSpawn += 12 + Math.random() * 5;
   }
   blocks = blocks.filter(block => block.at - distance > 1.5);
-  ui.score.textContent = Math.floor(distance) + ' м';
+  ui.score.textContent = Math.floor(distance) + copy.units;
   if (blocks.some(block => {
     const z = block.at - distance;
     return z < 5.2 && z > 2.9 && Math.abs(lanes[block.lane] - position) < 1.1;
   })) {
     running = false;
     ui.controls.hidden = true;
-    ui.heading.textContent = 'Заезд завершён';
-    ui.hint.textContent = 'Твой результат — ' + ui.score.textContent;
-    ui.play.textContent = 'Ещё раз';
+    ui.heading.textContent = copy.end;
+    ui.hint.textContent = copy.result + ui.score.textContent;
+    ui.play.textContent = copy.retry;
     ui.menu.hidden = false;
   }
 }
 function draw() {
-  ctx.fillStyle = '#101528'; ctx.fillRect(0, 0, width, height);
+  const gradient = ctx.createLinearGradient(0, 0, 0, height);
+  gradient.addColorStop(0, '#3a1c71'); // Deep purple/indigo at top
+  gradient.addColorStop(0.5, '#8b4513'); // Orange/brown near horizon
+  gradient.addColorStop(1, '#101528'); // Dark blue/black at bottom
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.strokeStyle = '#ffaa00';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, height * 0.6);
+  ctx.lineTo(width, height * 0.6);
+  ctx.stroke();
+
+  ctx.fillStyle = '#333333';
+  ctx.fillRect(0, height * 0.55, width, height * 0.1);
+
   face([[-3.6,0,1.3],[3.6,0,1.3],[3.6,0,90],[-3.6,0,90]], '#283651');
-  for (const x of [-3.6,3.6])
-    face([[x-.07,0,1.3],[x+.07,0,1.3],[x+.07,0,90],[x-.07,0,90]], '#67f5dc');
-  for (const x of [-1.2,1.2])
-    for (let z = 7 - distance % 6; z < 75; z += 6)
-      if (z > 1.5) face([[x-.034,0,z],[x+.034,0,z],[x+.034,0,z+2],[x-.034,0,z+2]], '#8497b2');
-  const player = { lane: -1, at: distance + 4 };
-  for (const block of [...blocks, player].sort((a,b) => b.at-a.at)) {
-    const z = block.at-distance;
-    if (block.lane === -1) cube(position, z, 0.9, ['#35bca7','#267f8e','#98ffe8']);
-    else cube(lanes[block.lane], z, 1.2, ['#ff894e','#a94736','#ffca72']);
+
+  // Illuminated rails
+  const railPositions = [-3.6, 3.6];
+  const railColors = ['#00ffff', '#00aaff']; // Cyan shades
+
+  for (let i = 0; i < 2; i++) {
+    const x = railPositions[i];
+    const color = railColors[i];
+    face([[x - 0.07, 0, 1.3], [x + 0.07, 0, 1.3], [x + 0.07, 0, 90], [x - 0.07, 0, 90]], color);
+  }
+
+  for (const x of [-1.2, 1.2]) {
+    for (let z = 7 - distance % 6; z < 75; z += 6) {
+      if (z > 1.5) {
+        face([[x - 0.034, 0, z], [x + 0.034, 0, z], [x + 0.034, 0, z + 2], [x - 0.034, 0, z + 2]], '#ffaa00');
+      }
+    }
+  }
+
+  const visibleObjects = [...blocks, { lane: -1, at: distance + 4 }].filter(block => block.at - distance > 1.5);
+
+  visibleObjects.sort((a, b) => b.at - a.at);
+
+  for (const block of visibleObjects) {
+    const z = block.at - distance;
+
+    if (block.lane === -1) {
+      cube(position, z, 0.9, ['#35bca7', '#267f8e', '#98ffe8']);
+    } else {
+      cube(lanes[block.lane], z, 1.2, ['#ff894e', '#a94736', '#ffca72']);
+    }
   }
 }
 function frame(time) {

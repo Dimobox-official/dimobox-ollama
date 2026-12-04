@@ -507,7 +507,8 @@ object LocalModels {
      */
     fun buildPrompt(messages: JSONArray, maxMessages: Int = 12, toolsEnabled: Boolean = false,
                     template: String = TEMPLATE_CHATML, withImage: Boolean = false,
-                    instructions: String? = null, hasAttachments: Boolean = withImage): String {
+                    instructions: String? = null, hasAttachments: Boolean = withImage,
+                    projectData: String = ""): String {
         val base = instructions ?: buildString {
             append(if (withImage) IMAGE_ASSISTANT else "You are Dimobox. Answer in the user’s language.")
             if (toolsEnabled) append("\n\n").append(OllamaApi.agentInstructions())
@@ -518,7 +519,14 @@ object LocalModels {
         // Начинаем с сообщения пользователя: иначе первый ход будет репликой ассистента.
         while (start < messages.length() - 1 && messages.getJSONObject(start).optString("role") !in
             listOf("user", "tool")) start++
-        val items = (start until messages.length()).map { messages.getJSONObject(it) }
+        val items = (start until messages.length()).map { messages.getJSONObject(it) }.filterNot { it.optBoolean("local_only") }
+            .map { message ->
+                if (projectData.isNotBlank() && message === messages.optJSONObject(messages.length() - 1) &&
+                    message.optString("role") == "user") {
+                    JSONObject(message.toString()).put("content",
+                        message.optString("content") + "\n\n[Selected project data]\n" + projectData)
+                } else message
+            }
         val sb = StringBuilder()
         when (template) {
             TEMPLATE_GEMMA -> {

@@ -7,6 +7,7 @@ import android.text.method.ScrollingMovementMethod
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -65,11 +66,17 @@ class TerminalActivity : AppCompatActivity() {
             setSingleLine()
             imeOptions = EditorInfo.IME_ACTION_SEND
         }
-        val send = Button(this).apply { text = getString(R.string.send) }
+        val actionSize = (48 * resources.displayMetrics.density).toInt()
+        val send = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_chat_send)
+            setBackgroundResource(R.drawable.bg_chat_send)
+            contentDescription = getString(R.string.send)
+            if (android.os.Build.VERSION.SDK_INT >= 26) tooltipText = contentDescription
+        }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(send)
+            addView(send, LinearLayout.LayoutParams(actionSize, actionSize))
         }
         val ubuntu = Button(this).apply {
             text = getString(R.string.terminal_install_ubuntu)

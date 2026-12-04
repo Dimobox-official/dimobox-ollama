@@ -55,7 +55,9 @@ Java_com_dimobox_ollama_LlamaBridge_nativeInit(JNIEnv * env, jobject, jstring jp
 
     auto cparams = llama_context_default_params();
     cparams.n_ctx = (uint32_t) nCtx;
-    cparams.n_batch = 512;
+    cparams.n_batch = nCtx <= 1024 ? 128 : 512;
+    cparams.n_ubatch = nCtx <= 1024 ? 128 : 256;
+    cparams.abort_callback = [](void *) { return g_cancel.load(); };
     cparams.n_threads = nThreads;
     cparams.n_threads_batch = nThreads;
     llama_context * ctx = llama_init_from_model(model, cparams);

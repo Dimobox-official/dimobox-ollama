@@ -201,6 +201,7 @@ Version %1$s · Source code: github.com/Dimobox-official/dimobox-ollama</string>
     <string name="termux_connection_help">Open Termux, paste the copied command, and run it. Return here and select Connect.</string>
     <string name="game_new">New mini-game</string>
     <string name="game_legacy_title">Neon Track</string>
+    <string name="game_neon_demo">3D demo · Neon Track</string>
     <string name="game_name">Game name</string>
     <string name="game_mode">Genre</string>
     <string name="game_theme">Theme</string>
@@ -234,4 +235,26 @@ Version %1$s · Source code: github.com/Dimobox-official/dimobox-ollama</string>
     <string name="review_quick_action">Add button “%1$s”</string>
     <string name="game_export_project">Export APK project</string>
     <string name="fast_local">Fast mode for local models</string>
+    <string name="local_memory_pressure">Limited available memory · context %1$d · processing prompt…</string>
+    <string name="local_prefill">Processing prompt…</string>
+    <string name="parabola_vertex">Vertex</string>
+    <string name="image_server_help">Connect a server using /image-server URL MODEL. Then send /image description without attachments.</string>
+    <string name="image_server_saved">Image server configured.</string>
+    <string name="image_ready">Image ready.</string>
+    <string name="image_saved_note">Image generator saved a PNG.</string>
+    <string name="image_server_error">Image generation failed.</string>
+    <string name="link_pc">Connect to PC</string>
+    <string name="link_pc_help">Use the same Wi-Fi network. On your PC, open “Connect to Android” to find the Ollama address.</string>
+    <string name="link_pc_host">PC IP or complete Ollama address</string>
+    <string name="link_pc_port">Ollama port</string>
+    <string name="link_pc_connect">Check and connect</string>
+    <string name="link_pc_invalid">Enter a valid IP or URL and a port between 1 and 65535.</string>
+    <string name="link_pc_checking">Checking the Ollama server…</string>
+    <string name="link_pc_failed">Ollama did not respond. Check Wi-Fi, IP, port and network access to Ollama on your PC.</string>
+    <string name="link_pc_connected">Connected to Ollama on your PC.</string>
+    <string name="project_files">Project files</string>
+    <string name="project_permission_off">Enable file access in this chat’s agent permissions.</string>
+    <string name="project_folder_required">Choose a project folder in Settings.</string>
+    <string name="project_empty_file">The file is empty.</string>
+    <string name="project_text_only">Only supported project text files can be read.</string>
 </resources>

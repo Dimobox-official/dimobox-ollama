@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="Dimobox Ollama Setup" Language="1049" Version="1.0.37" Manufacturer="Dimobox" UpgradeCode="1137BBE4-196E-49F5-B9D9-97C9F54EA3D8">
+  <Product Id="*" Name="Dimobox Ollama Setup" Language="1049" Version="1.0.42" Manufacturer="Dimobox" UpgradeCode="1137BBE4-196E-49F5-B9D9-97C9F54EA3D8">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" />
     <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия Dimobox Ollama Setup." />
     <MediaTemplate EmbedCab="yes" />
@@ -56,6 +56,7 @@
         <File Id="ChatWpfScript" Source="Dimobox-Ollama-Chat-WPF.ps1" />
         <File Id="NeonTrackGame" Source="DimoboxOllamaAndroid\app\src\main\assets\neon-track.html" />
         <File Id="StudyTools" Source="Dimobox-StudyTools.ps1" />
+        <File Id="ChatAttachments" Source="Dimobox-ChatAttachments.ps1" />
         <File Id="ManagerScript" Source="Dimobox-Ollama-Manager.ps1" />
         <File Id="ManagerLauncher" Source="Запустить-менеджер.bat" />
         <File Id="ProductIcon" Source="Dimobox-Ollama.ico" />
