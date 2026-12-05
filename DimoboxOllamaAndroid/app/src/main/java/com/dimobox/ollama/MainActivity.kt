@@ -21,6 +21,7 @@ import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -126,6 +127,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var recognizer: SpeechRecognizer? = null
+    private var speaker: android.speech.tts.TextToSpeech? = null
+    private var speakerReady = false
+    private var voiceCall = false
+    private var voiceSequence = 0
     private var listening = false
 
     // Локальный режим (llama.cpp на процессоре телефона)
@@ -167,8 +172,8 @@ class MainActivity : AppCompatActivity() {
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let { importAttachment(it, true) }
     }
-    private val pickFile = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { importAttachment(it, false) }
+    private val pickFile = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) importAttachments(uris.distinct())
     }
     private var cameraPhotoPath: String? = null
     private val takePicture = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
@@ -303,6 +308,7 @@ class MainActivity : AppCompatActivity() {
         chatContainer = findViewById(R.id.chatContainer)
         attachmentsRow = findViewById(R.id.attachmentsRow)
         inputText = findViewById(R.id.inputText)
+        inputText.doAfterTextChanged { refreshCommandHints(it?.toString().orEmpty()) }
         sendButton = findViewById(R.id.sendButton)
         statusText.doAfterTextChanged { statusText.visibility = if (it.isNullOrBlank()) View.GONE else View.VISIBLE }
         findViewById<View>(R.id.chatBody).addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
@@ -332,6 +338,20 @@ class MainActivity : AppCompatActivity() {
         session = store.sessions.firstOrNull() ?: ChatSession().also { store.add(it) }
         renderSession()
         applyPluginTheme()
+        val examples = findViewById<LinearLayout>(R.id.welcomeActions)
+        for ((label, prompt) in listOf(
+            R.string.welcome_study to R.string.welcome_study_prompt,
+            R.string.welcome_talk to R.string.welcome_talk_prompt,
+            R.string.welcome_idea to R.string.welcome_idea_prompt
+        )) {
+            examples.addView(chatAction(getString(label)) {
+                if (!busy && inputText.text.isBlank()) {
+                    inputText.setText(prompt)
+                    inputText.setSelection(inputText.length())
+                    inputText.requestFocus()
+                }
+            })
+        }
 
         findViewById<View>(R.id.internetButton).setOnClickListener {
             if (!busy) {
@@ -345,7 +365,8 @@ class MainActivity : AppCompatActivity() {
         sessionsButton.setOnClickListener { showSessions() }
         newChatButton.setOnClickListener { newSession() }
         attachButton.setOnClickListener { showAttachChoices() }
-        micButton.setOnClickListener { toggleVoice() }
+        micButton.setOnClickListener { if (voiceCall) endVoiceCall() else toggleVoice() }
+        micButton.setOnLongClickListener { showVoiceCall(); true }
 
         refreshModeUi()
         if (!localMode) loadModels()
@@ -353,6 +374,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        if (voiceCall && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) endVoiceCall()
+        speaker?.stop()
         findViewById<android.widget.VideoView>(R.id.themeBackgroundVideo).let { if (it.isPlaying) it.pause() }
         store.save()
     }
@@ -367,6 +390,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         findViewById<android.widget.VideoView>(R.id.themeBackgroundVideo)?.stopPlayback()
         recognizer?.destroy()
+        speaker?.shutdown()
         if (llmHandle != 0L) {
             LlamaBridge.nativeFree(llmHandle)
             llmHandle = 0
@@ -411,6 +435,64 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    private data class ChatCommand(val name: String, val description: Int, val takesArguments: Boolean = false)
+
+    private val chatCommands = listOf(
+        ChatCommand("/project-files", R.string.project_files),
+        ChatCommand("/project-read", R.string.command_project_read, true),
+        ChatCommand("/attachments", R.string.command_attachments),
+        ChatCommand("/attachment-list", R.string.attach_catalog),
+        ChatCommand("/attachment-read", R.string.attach_read, true),
+        ChatCommand("/attachment-use", R.string.attach_reuse, true),
+        ChatCommand("/autopilot-status", R.string.command_autopilot_status),
+        ChatCommand("/image", R.string.command_image, true),
+        ChatCommand("/image-server", R.string.command_image_server, true),
+        ChatCommand("/build", R.string.command_build)
+    )
+
+    private fun insertCommand(command: ChatCommand) {
+        inputText.setText(command.name + if (command.takesArguments) " " else "")
+        inputText.setSelection(inputText.length())
+        inputText.requestFocus()
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            .showSoftInput(inputText, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun refreshCommandHints(text: String) {
+        val scroll = findViewById<HorizontalScrollView>(R.id.commandHintScroll)
+        val strip = findViewById<LinearLayout>(R.id.commandHintStrip)
+        val prefix = text.trimStart()
+        val matches = if (prefix.startsWith("/") && prefix.none(Char::isWhitespace)) {
+            chatCommands.filter { it.name.startsWith(prefix, ignoreCase = true) }
+        } else emptyList()
+        strip.removeAllViews()
+        for (command in matches) {
+            val label = command.name + " · " + getString(command.description)
+            strip.addView(chatAction(label) { insertCommand(command) }, LinearLayout.LayoutParams(-2, -2).apply {
+                marginEnd = (6 * resources.displayMetrics.density).toInt()
+            })
+        }
+        scroll.visibility = if (matches.isEmpty()) View.GONE else View.VISIBLE
+        scroll.scrollTo(0, 0)
+    }
+
+    private fun attachCommandHints(bubble: LinearLayout, raw: String) {
+        val names = Regex("""(?i)(?<![\w./-])/[a-z][a-z-]*(?![\w./-])""")
+            .findAll(renderAnswer(raw)).map { it.value.lowercase() }.toSet()
+        val commands = chatCommands.filter { it.name in names }
+        if (commands.isEmpty()) return
+        val row = LinearLayout(this)
+        for (command in commands) {
+            row.addView(chatAction(command.name) {
+                if (inputText.text.isBlank()) insertCommand(command)
+                else Toast.makeText(this, R.string.command_draft_present, Toast.LENGTH_SHORT).show()
+            }, LinearLayout.LayoutParams(-2, -2).apply {
+                marginEnd = (6 * resources.displayMetrics.density).toInt()
+            })
+        }
+        bubble.addView(HorizontalScrollView(this).apply { addView(row) })
     }
 
     private fun refreshQuickActions() {
@@ -506,6 +588,9 @@ class MainActivity : AppCompatActivity() {
         button(workspace, getString(R.string.link_pc)) { showPcLink() }
         button(workspace, getString(R.string.agent_permissions)) { if (!busy) showAgentPermissions() }
         button(workspace, getString(R.string.quick_actions)) { quickActionUi.show() }
+        button(workspace, getString(R.string.command_image)) {
+            if (!busy && inputText.text.isBlank()) insertCommand(chatCommands.first { it.name == "/image" })
+        }
         button(workspace, getString(R.string.plugin_store)) { showPluginStore() }
         button(workspace, getString(R.string.games_button)) { startActivity(Intent(this, GameActivity::class.java)) }
         button(workspace, getString(R.string.project_folder)) { openProjectFolder.launch(null) }
@@ -820,7 +905,8 @@ class MainActivity : AppCompatActivity() {
         }
         val pairPc = Button(this).apply { setText(R.string.link_pc) }
         section(R.string.settings_section_models, pairPc, input, localCheck, localInfo, downloadButton, vision)
-        section(R.string.settings_section_appearance, appearance, language)
+        val voiceMode = Button(this).apply { setText(R.string.voice_call) }
+        section(R.string.settings_section_appearance, appearance, language, voiceMode)
         section(R.string.settings_section_access, permissions, quickPermissions, autopilotInfo, autopilotButton, keyboard)
         section(R.string.workspace_panel, project, pluginsButton, storeButton, games, terminalButton, adbButton)
         section(R.string.settings_section_device, advancedButton, batteryButton)
@@ -846,6 +932,7 @@ class MainActivity : AppCompatActivity() {
             .show()
         dialog.window?.setBackgroundDrawableResource(R.drawable.bg_chat_composer)
         pairPc.setOnClickListener { dialog.dismiss(); showPcLink() }
+        voiceMode.setOnClickListener { dialog.dismiss(); showVoiceCall() }
     }
 
     private var autopilotLabel: TextView? = null
@@ -1575,26 +1662,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun doImportAttachment(uri: android.net.Uri) {
-        statusText.text = getString(R.string.attachment_copying)
+    private fun doImportAttachment(uri: android.net.Uri) = importAttachments(listOf(uri))
+
+    private fun importAttachments(uris: List<android.net.Uri>) {
+        val target = session
+        statusText.setText(R.string.attachment_copying)
         Thread {
-            var error: String? = null
-            var path: String? = null
-            try {
-                val name = Attachments.displayName(this, uri)
-                path = Attachments.importFile(this, uri, name)
-            } catch (e: Exception) {
-                error = e.message
+            var failed = 0
+            val files = uris.mapNotNull { uri ->
+                runCatching { Attachments.importFile(this, uri, Attachments.displayName(this, uri)) }
+                    .onFailure { failed++ }.getOrNull()
             }
-            val localPath = path
             ui.post {
-                if (error != null) {
-                    statusText.text = error
-                    Toast.makeText(this, error, Toast.LENGTH_LONG).show()
-                } else if (localPath != null) {
-                    pendingAttachments.add(localPath)
+                if (isDestroyed || isFinishing) return@post
+                if (session === target) {
+                    pendingAttachments.addAll(files)
                     refreshAttachmentsRow()
-                    refreshModeUi()
+                    statusText.text = getString(R.string.attach_batch_result, files.size, failed)
+                } else if (files.isNotEmpty()) {
+                    target.messages.put(JSONObject().put("role", "user")
+                        .put("content", getString(R.string.attach_batch_result, files.size, failed))
+                        .put("attachment_paths", JSONArray(files)).put("local_only", true))
+                    store.save()
                 }
             }
         }.start()
@@ -1603,9 +1692,9 @@ class MainActivity : AppCompatActivity() {
     private fun refreshAttachmentsRow() {
         attachmentsRow.removeAllViews()
         attachmentsRow.visibility = if (pendingAttachments.isEmpty()) View.GONE else View.VISIBLE
-        pendingAttachments.forEachIndexed { index, path ->
+        pendingAttachments.take(3).forEachIndexed { index, path ->
             val chip = TextView(this).apply {
-                text = "📎 " + path.substringAfterLast('/') + "  ✕"
+                text = "📎 " + Attachments.fileLabel(path).take(28) + "  ✕"
                 setTextColor(ContextCompat.getColor(context, R.color.dimobox_text))
                 setBackgroundResource(R.drawable.bg_bubble_assistant)
                 setPadding(16, 8, 16, 8)
@@ -1619,9 +1708,94 @@ class MainActivity : AppCompatActivity() {
             params.setMargins(0, 4, 8, 4)
             attachmentsRow.addView(chip, params)
         }
+        if (pendingAttachments.size > 3) {
+            attachmentsRow.addView(chatAction(getString(R.string.attach_batch_count, pendingAttachments.size)) {
+                AlertDialog.Builder(this).setTitle(R.string.attach_batch_clear)
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        pendingAttachments.clear()
+                        refreshAttachmentsRow()
+                    }
+                    .setNegativeButton(android.R.string.cancel, null).show()
+            })
+        }
     }
 
     // ---------- Голосовой ввод ----------
+
+    private fun showVoiceCall() {
+        if (voiceCall) {
+            endVoiceCall()
+            return
+        }
+        if (busy) return
+        if (!localMode || localModelPath?.let { java.io.File(it).isFile } != true ||
+            inputText.text.isNotBlank() || pendingAttachments.isNotEmpty()) {
+            Toast.makeText(this, R.string.voice_call_requires_local, Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle(R.string.voice_call)
+            .setMessage(R.string.voice_call_intro)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.voice_call_start) { _, _ ->
+                voiceCall = true
+                voiceSequence++
+                micButton.contentDescription = getString(R.string.voice_call_stop)
+                toggleVoice()
+            }.show()
+    }
+
+    private fun endVoiceCall() {
+        voiceCall = false
+        voiceSequence++
+        recognizer?.cancel()
+        speaker?.stop()
+        listening = false
+        micButton.contentDescription = getString(R.string.command_voice_mic)
+        if (!busy) refreshModeUi()
+    }
+
+    private fun readAloud(raw: String, resume: Boolean = false) {
+        val phrase = renderAnswer(raw).toString().lines()
+            .filterNot { it.trim().startsWith('/') || java.io.File(it.trim()).isAbsolute }
+            .joinToString("\n").trim().take(3500)
+        if (phrase.isBlank()) {
+            if (resume) endVoiceCall()
+            return
+        }
+        val ticket = (++voiceSequence).toString()
+        fun speak() {
+            if (ticket != voiceSequence.toString() || isDestroyed || isFinishing) return
+            val engine = speaker
+            if (engine == null || !speakerReady) {
+                if (resume) endVoiceCall()
+                Toast.makeText(this, R.string.voice_unavailable, Toast.LENGTH_SHORT).show()
+                return
+            }
+            val russian = Regex("[А-Яа-яЁё]").containsMatchIn(phrase)
+            engine.language = if (russian) java.util.Locale("ru", "RU") else java.util.Locale.ENGLISH
+            engine.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) {
+                    if (resume) ui.postDelayed({
+                        if (voiceCall && id == voiceSequence.toString() && !busy) startVoice()
+                    }, 350)
+                }
+                override fun onError(id: String?) {
+                    if (resume) ui.post { if (id == voiceSequence.toString()) endVoiceCall() }
+                }
+            })
+            if (engine.speak(phrase, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, ticket) < 0 && resume) endVoiceCall()
+        }
+        if (speaker == null) {
+            speaker = android.speech.tts.TextToSpeech(this) { result ->
+                ui.post {
+                    speakerReady = result == android.speech.tts.TextToSpeech.SUCCESS
+                    if (!speakerReady) { speaker?.shutdown(); speaker = null }
+                    speak()
+                }
+            }
+        } else speak()
+    }
 
     private fun toggleVoice() {
         if (listening) {
@@ -1642,12 +1816,14 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == MIC_REQUEST && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             startVoice()
         } else if (requestCode == MIC_REQUEST) {
+            if (voiceCall) endVoiceCall()
             Toast.makeText(this, R.string.mic_permission, Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun startVoice() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            if (voiceCall) endVoiceCall()
             Toast.makeText(this, R.string.voice_unavailable, Toast.LENGTH_SHORT).show()
             return
         }
@@ -1655,16 +1831,23 @@ class MainActivity : AppCompatActivity() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, !voiceCall)
+            if (voiceCall) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
         recognizer?.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle) {
                 val text = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (!text.isNullOrBlank()) appendVoiceText(text)
                 stopVoiceUi()
+                if (voiceCall && !text.isNullOrBlank() && !busy && inputText.text.isBlank() && pendingAttachments.isEmpty()) {
+                    inputText.setText(text)
+                    sendLocalMessage()
+                } else if (voiceCall) endVoiceCall()
+                else if (!text.isNullOrBlank()) appendVoiceText(text)
             }
             override fun onPartialResults(partialResults: Bundle) {}
-            override fun onError(error: Int) { stopVoiceUi() }
+            override fun onError(error: Int) {
+                if (voiceCall) endVoiceCall() else stopVoiceUi()
+            }
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
@@ -1867,7 +2050,10 @@ class MainActivity : AppCompatActivity() {
             imageView.setOnClickListener { openFile(imagePath) }
         }
         attachMedia(row, bubble, view, text)
-        if (!isUser) attachWorkDetails(bubble, text)
+        if (!isUser) {
+            attachWorkDetails(bubble, text)
+            attachCommandHints(bubble, text)
+        }
         view.setOnLongClickListener {
             showMessageMenu(view)
             true
@@ -1914,6 +2100,7 @@ class MainActivity : AppCompatActivity() {
         val bubble = view.parent as? LinearLayout ?: return
         attachMedia(row, bubble, view, raw)
         attachWorkDetails(bubble, raw)
+        attachCommandHints(bubble, raw)
     }
 
     private fun attachWorkDetails(bubble: LinearLayout, raw: String) {
@@ -2109,6 +2296,7 @@ class MainActivity : AppCompatActivity() {
         val popup = android.widget.PopupMenu(this, anchor)
         popup.menu.add(0, 1, 0, R.string.menu_copy_text)
         popup.menu.add(0, 2, 1, R.string.menu_ask_model)
+        popup.menu.add(0, 3, 2, R.string.voice_read)
         val (images, files) = MediaTools.findMedia(raw)
         val fileActions = HashMap<Int, Pair<String, Int>>()
         var nextId = 10
@@ -2128,6 +2316,7 @@ class MainActivity : AppCompatActivity() {
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> { copyText(raw); true }
+                3 -> { readAloud(raw); true }
                 2 -> {
                     val quoted = raw.lines().joinToString("\n") { "> $it" }
                     inputText.setText(getString(R.string.menu_ask_prefix) + "\n" + quoted + "\n")
@@ -2179,6 +2368,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun sendLocalMessage() {
         if (busy) return
+        val spokenTurn = voiceCall
         var text = inputText.text.toString().trim()
         if (text.isEmpty() && pendingAttachments.isEmpty()) return
         val modelPath = localModelPath
@@ -2201,15 +2391,16 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val hasAttachments = pendingAttachments.isNotEmpty()
-        pendingAttachments.filter { !Attachments.isImagePath(it) }.forEach { path ->
-            text += try { Attachments.textExcerpt(path) } catch (e: Exception) { "\n[Не удалось прочитать $path]" }
-        }
+        val allPaths = pendingAttachments.toList()
+        val textPaths = pendingAttachments.filterNot(Attachments::isImagePath)
+        if (text.isBlank() && textPaths.isNotEmpty()) text = getString(R.string.attachment_default_request)
         pendingAttachments.clear()
         refreshAttachmentsRow()
         if (text.isEmpty() && imagePath == null) return
         if (text.isEmpty()) text = getString(R.string.vision_default_question)
 
         val userMsg = JSONObject().put("role", "user").put("content", text)
+        if (allPaths.isNotEmpty()) userMsg.put("attachment_paths", JSONArray(allPaths))
         if (imagePath != null) userMsg.put("images", JSONArray().put(imagePath))
         session.messages.put(userMsg)
         if (session.title == "Новый чат" && text.isNotBlank()) {
@@ -2228,8 +2419,8 @@ class MainActivity : AppCompatActivity() {
         statusText.text = getString(R.string.local_loading)
 
         val useFastLocal = fastLocal
-        val webAllowed = session.allowInternet
-        val toolPermissions = session.agentTools
+        val webAllowed = !spokenTurn && session.allowInternet
+        val toolPermissions = if (spokenTurn) emptySet() else session.agentTools
         Thread {
             var error: String? = null
             WebTools.beginInternetAccess(webAllowed)
@@ -2250,6 +2441,9 @@ class MainActivity : AppCompatActivity() {
                     heavy -> 2048
                     else -> ctxSize
                 })
+                var attachmentBudget = Attachments.textBudget(context, text.length, imagePath != null)
+                var attachmentText = Attachments.textBundle(textPaths, attachmentBudget)
+                fun attachmentNote(): String = makeAttachmentNote(textPaths.size, attachmentText, context)
                 val cores = Runtime.getRuntime().availableProcessors()
                 val threads = cores.coerceIn(1, if (useFastLocal || heavy || memoryTight) 4 else 8)
                 android.util.Log.i("DimoboxInference", "weightsMiB=" + modelBytes / mib +
@@ -2280,7 +2474,7 @@ class MainActivity : AppCompatActivity() {
                     ThemeStudio.requested(text)
                 val quickRequest = imagePath == null && !themeRequest && "plugins" in toolPermissions && PluginTools.isEnabled(QuickActions.NAME) &&
                     QuickActions.requested(text)
-                val studyRequest = !themeRequest && !quickRequest && StudyTools.request.containsMatchIn(text)
+                val studyRequest = !spokenTurn && !themeRequest && !quickRequest && StudyTools.request.containsMatchIn(text)
                 val structuredPrompt = when {
                     themeRequest -> ThemeStudio.PALETTE_PROMPT
                     quickRequest -> QuickActions.PROPOSAL_PROMPT
@@ -2343,20 +2537,22 @@ class MainActivity : AppCompatActivity() {
                         historySize = count.coerceAtLeast(1)
                     }
                     val effectiveHistory = historySize
-                    var includeTools = structuredPrompt == null && !shortGreeting
+                    var includeTools = !spokenTurn && structuredPrompt == null && !shortGreeting && template != LocalModels.TEMPLATE_SMOLVLM
                     var retryEmpty = false
                     while (!cancelled.get()) {
                         val instructions = when {
+                            spokenTurn -> "Answer conversationally in the user's language in at most two short sentences."
                             shortGreeting -> "Reply briefly and naturally to the user in their language."
                             else -> structuredPrompt
                         }
                         val prompt = LocalModels.buildPrompt(messages, historySize, includeTools,
-                            template, useImage, instructions, hasAttachments, projectData)
+                            template, useImage, instructions, hasAttachments, projectData, attachmentText.text, userMsg)
                         try {
                             val ok = if (useImage && imagePath != null) {
                                 LlamaBridge.nativeGenerateImage(llmHandle, prompt, imagePath, maxTokens, tokenCallback)
                             } else {
                                 val limit = when {
+                                    spokenTurn -> minOf(maxTokens, 120)
                                     studyRequest -> minOf(maxTokens, 1200)
                                     structuredPrompt != null -> minOf(maxTokens, 384)
                                     shortGreeting -> minOf(maxTokens, 48)
@@ -2385,6 +2581,10 @@ class MainActivity : AppCompatActivity() {
                                     includeTools = false
                                     historySize = effectiveHistory
                                 }
+                                textPaths.isNotEmpty() && attachmentBudget > 600 -> {
+                                    attachmentBudget = maxOf(600, attachmentBudget / 2)
+                                    attachmentText = Attachments.textBundle(textPaths, attachmentBudget)
+                                }
                                 else -> throw IllegalArgumentException(getString(R.string.local_prompt_too_long, e.message))
                             }
                         }
@@ -2400,7 +2600,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     val call = if (includeTools) LocalModels.parseToolCall(answer) else null
                     if (call == null) {
-                        answer += activitySummary(toolTrace, FileTools.endChanges())
+                        answer += attachmentNote() + activitySummary(toolTrace, FileTools.endChanges())
                         assistantBuffer = StringBuilder(answer)
                     }
                     val turn = JSONObject().put("role", "assistant").put("content", answer)
@@ -2441,6 +2641,7 @@ class MainActivity : AppCompatActivity() {
                 applyPluginTheme()
                 refreshQuickActions()
                 refreshSidePanels()
+                if (spokenTurn && (cancelled.get() || error != null)) endVoiceCall()
                 when {
                     cancelled.get() -> statusText.text = getString(R.string.stopped)
                     error != null -> {
@@ -2460,6 +2661,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         store.save()
                         refreshModeUi()
+                        if (spokenTurn && voiceCall) readAloud(assistantBuffer.toString(), resume = true)
                     }
                 }
             }
@@ -2565,20 +2767,104 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun localChatReply(text: String, reply: String) {
+        session.messages.put(JSONObject().put("role", "user").put("content", text).put("local_only", true))
+        session.messages.put(JSONObject().put("role", "assistant").put("content", reply).put("local_only", true))
+        if (session.title == "Новый чат") session.title = text.take(38)
+        store.save()
+        inputText.text.clear()
+        addBubble(text, true)
+        addBubble(reply, false)
+        refreshModeUi()
+        refreshSidePanels()
+    }
+
+    private fun sendChatStatus(): Boolean {
+        if (pendingAttachments.isNotEmpty()) return false
+        val text = inputText.text.toString().trim()
+        val hello = Regex("""(?iu)^(привет|здравствуй(?:те)?|добрый (?:день|вечер)|доброе утро|hi|hello|hey)[\s!.,?…]*$""")
+            .matchEntire(text)
+        val reply = when {
+            hello != null -> if (hello.value.first().lowercaseChar() in 'a'..'z') "Hi! How can I help?" else "Привет! Чем помочь?"
+            text.equals("/attachments", true) ||
+                Regex("""(?iu)^(?:а\s+)?(?:что (?:там )?за|какое(?: я)? (?:тебе )?(?:отправил[а]?|прикрепил[а]?)?)\s*(?:изображение|фото|картинк[ау])[?!.\s]*$""")
+                    .matches(text) -> getString(R.string.current_no_image)
+            text.equals("/autopilot-status", true) -> getString(when {
+                !PhoneAgentService.isEnabled() -> R.string.autopilot_off
+                "phone" !in session.agentTools -> R.string.autopilot_chat_off
+                else -> R.string.autopilot_access_ready
+            })
+            else -> return false
+        }
+        localChatReply(text, reply)
+        return true
+    }
+
+    private fun sendAttachmentCatalog(): Boolean {
+        if (pendingAttachments.isNotEmpty()) return false
+        val text = inputText.text.toString().trim()
+        val match = Regex("""(?is)^/attachment-(list|(?:read|use)\s+(.+))$""").matchEntire(text) ?: return false
+        val query = match.groupValues[2].trim()
+        val reuse = match.groupValues[1].startsWith("use", ignoreCase = true)
+        val target = session
+        val paths = (0 until target.messages.length()).flatMap { index ->
+            val items = target.messages.optJSONObject(index)?.optJSONArray("attachment_paths")
+            if (items == null) emptyList() else (0 until items.length()).map { items.optString(it) }
+        }.filter { it.isNotBlank() }.distinct()
+        val number = query.toIntOrNull()
+        val found = if (number != null) listOfNotNull(paths.getOrNull(number-1))
+            else paths.filter { Attachments.fileLabel(it).equals(query, ignoreCase = true) }
+        if (query.isBlank() || found.size != 1) {
+            val answer = when {
+                paths.isEmpty() -> getString(R.string.attach_empty_catalog)
+                query.isNotBlank() -> getString(R.string.attach_use_index)
+                else -> paths.mapIndexed { index, path -> (index + 1).toString() + ". " + Attachments.fileLabel(path) }
+                    .joinToString("\n")
+            }
+            localChatReply(text, answer)
+        } else if (reuse) {
+            val path = found.single()
+            if (!java.io.File(path).isFile) localChatReply(text, getString(R.string.attach_empty_catalog))
+            else {
+                pendingAttachments.add(path)
+                inputText.text.clear()
+                refreshAttachmentsRow()
+            }
+        } else {
+            busy = true
+            Thread {
+                val path = found.single()
+                val answer = runCatching {
+                    val result = Attachments.excerpt(java.io.File(path), 9000)
+                    val note = if (result.partial) "\n" + getString(R.string.attach_excerpt_label) else ""
+                    Attachments.fileLabel(path) + "\n" + result.text + note
+                }.getOrElse { it.localizedMessage.orEmpty().ifBlank { getString(R.string.attach_empty_catalog) } }
+                ui.post {
+                    busy = false
+                    if (!isDestroyed && !isFinishing && session === target) localChatReply(text, answer)
+                }
+            }.start()
+        }
+        return true
+    }
+
     private fun sendProjectCommand(): Boolean {
         val text = inputText.text.toString().trim()
-        val match = Regex("""(?is)^/project-(files|read\s+(.+))$""").matchEntire(text) ?: return false
+        if (pendingAttachments.isNotEmpty()) return false
+        val match = Regex("""(?is)^/project-(files|read\s+(.+))$""").matchEntire(text)
+        val requestsList = Regex("""(?iu)(?:\b(?:какие|список|перечисли|покажи|посмотри|просмотри)\b.{0,65}\b(?:файлы|файлов|файлах)\b|\b(?:видишь|доступна|доступен)\b.{0,55}\b(?:папк\w*|файлы|проект)\b|\b(?:list|show|what)\b.{0,55}\bfiles\b)""").containsMatchIn(text) &&
+            !Regex("""(?iu)\b(?:содержим\w*|прочитай|открой|проанализируй|измени|создай|удали|read|open|analy[sz]e|edit|delete|create)\b""").containsMatchIn(text)
+        if (match == null && !requestsList) return false
         if ("files" !in session.agentTools) {
-            statusText.setText(R.string.project_permission_off)
+            localChatReply(text, getString(R.string.project_permission_off))
             return true
         }
         if (!ProjectFolder.isSelected(this)) {
-            statusText.setText(R.string.project_folder_required)
+            localChatReply(text, getString(R.string.project_folder_required))
             return true
         }
-        if (pendingAttachments.isNotEmpty()) return true
         val target = session
-        val path = match.groupValues[2].trim()
+        val path = match?.groupValues?.get(2).orEmpty().trim()
         busy = true
         statusText.setText(R.string.local_prefill)
         Thread {
@@ -2626,7 +2912,8 @@ class MainActivity : AppCompatActivity() {
             statusText.setText(R.string.image_server_saved)
             return true
         }
-        val match = Regex("""(?is)^/image\s+(.+)$""").matchEntire(text) ?: return false
+        val match = Regex("""(?isu)^(?:/image\s+|(?:сгенерируй|создай)\s+(?:изображение|картинку|иллюстрацию)\s*[:—-]?\s+|generate\s+(?:an?\s+)?(?:image|picture)\s*[:—-]?\s+)(.+)$""")
+            .matchEntire(text) ?: return false
         val endpoint = prefs.getString("image_endpoint", null)
         val model = prefs.getString("image_model", null)
         if (endpoint == null || model == null || pendingAttachments.isNotEmpty()) {
@@ -2703,6 +2990,12 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun makeAttachmentNote(total: Int, bundle: Attachments.TextBundle, context: Int): String {
+        if (total == 0) return ""
+        val note = getString(R.string.attachment_context_note, total, bundle.partial, bundle.unreadable, context)
+        return "\n\n<work_note>" + note + "</work_note>"
+    }
+
     private fun sendMessage() {
         if (!busy && inputText.text.toString().trim() == "/sandbox") {
             if ("terminal" !in session.agentTools) {
@@ -2717,7 +3010,7 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        if (busy || sendProjectCommand() || sendImageCommand() || sendSavedGameApk() || sendExactMath() || sendGameStarter()) return
+        if (busy || sendChatStatus() || sendAttachmentCatalog() || sendProjectCommand() || sendImageCommand() || sendSavedGameApk() || sendExactMath() || sendGameStarter()) return
         if (localMode) {
             sendLocalMessage()
             return
@@ -2731,15 +3024,15 @@ class MainActivity : AppCompatActivity() {
         if (text.isEmpty() && pendingAttachments.isEmpty()) return
 
         // Вложения: фото — в images[], файлы — текстом в сообщение.
-        val hasAttachments = pendingAttachments.isNotEmpty()
         val imagePaths = pendingAttachments.filter { Attachments.isImagePath(it) }
-        pendingAttachments.filter { !Attachments.isImagePath(it) }.forEach { path ->
-            text += try { Attachments.textExcerpt(path) } catch (e: Exception) { "\n[Не удалось прочитать $path]" }
-        }
+        val allPaths = pendingAttachments.toList()
+        val textPaths = pendingAttachments.filterNot(Attachments::isImagePath)
+        if (text.isBlank() && textPaths.isNotEmpty()) text = getString(R.string.attachment_default_request)
         pendingAttachments.clear()
         refreshAttachmentsRow()
 
         val userMsg = JSONObject().put("role", "user").put("content", text)
+        if (allPaths.isNotEmpty()) userMsg.put("attachment_paths", JSONArray(allPaths))
         if (imagePaths.isNotEmpty()) {
             if (text.isBlank()) {
                 text = getString(R.string.vision_default_question)
@@ -2766,6 +3059,7 @@ class MainActivity : AppCompatActivity() {
         statusText.text = getString(R.string.thinking)
 
         val base = serverUrl
+        val remoteContext = ctxSize
         val studyRequest = StudyTools.request.containsMatchIn(text)
         val history = (0 until session.messages.length()).map { session.messages.getJSONObject(it) }
         val webAllowed = session.allowInternet
@@ -2776,6 +3070,8 @@ class MainActivity : AppCompatActivity() {
             WebTools.beginToolPermissions(toolPermissions, session.id)
             val toolTrace = mutableListOf<String>()
             FileTools.beginChanges()
+            val attachmentText = Attachments.textBundle(textPaths,
+                Attachments.textBudget(remoteContext, text.length, imagePaths.isNotEmpty()))
             try {
                 val requestMessages = JSONArray()
                 requestMessages.put(
@@ -2783,14 +3079,20 @@ class MainActivity : AppCompatActivity() {
                         "content",
                         if (studyRequest) StudyTools.instructions
                         else (if (imagePaths.isEmpty()) "You are Dimobox. Reply in the user’s language." else LocalModels.IMAGE_ASSISTANT) +
-                            "\n\n" + OllamaApi.agentInstructions() + PluginTools.systemPromptAdditions()
+                            PluginTools.systemPromptAdditions()
                     )
                 )
-                if (!hasAttachments) {
+                if (imagePaths.isEmpty() && !studyRequest) {
                     val system = requestMessages.getJSONObject(0)
                     system.put("content", system.getString("content") + "\n\n" + Attachments.NO_CURRENT_FILES)
                 }
-                for (m in history) {
+                val recentHistory = history.takeLast(16)
+                var remainingHistory = remoteContext.coerceAtLeast(512)
+                val contextHistory = recentHistory.dropLast(1).asReversed().takeWhile { turn ->
+                    remainingHistory -= turn.optString("content").length
+                    remainingHistory >= 0
+                }.asReversed() + recentHistory.last()
+                for (m in contextHistory) {
                     val role = m.optString("role")
                     if (role != "user" && role != "assistant") continue
                     if (m.optBoolean("local_only")) continue
@@ -2803,6 +3105,8 @@ class MainActivity : AppCompatActivity() {
                     })
                 }
 
+                val current = requestMessages.getJSONObject(requestMessages.length() - 1)
+                if (attachmentText.text.isNotBlank()) current.put("content", current.optString("content") + attachmentText.text)
                 val projectData = readProjectContext(text, "files" in toolPermissions)
                 if (projectData.isNotBlank()) {
                     val last = requestMessages.getJSONObject(requestMessages.length() - 1)
@@ -2813,7 +3117,7 @@ class MainActivity : AppCompatActivity() {
                     requestMessages.optJSONObject(requestMessages.length() - 1)?.optJSONArray("images")?.length() != imagePaths.size) {
                     throw IllegalArgumentException(getString(R.string.vision_read_failed))
                 }
-                OllamaApi.chatWithTools(base, model, requestMessages, !studyRequest, cancelled,
+                OllamaApi.chatWithTools(base, model, requestMessages, !studyRequest, remoteContext, cancelled,
                     onDelta = { delta ->
                         assistantBuffer.append(delta)
                         if (!studyRequest) ui.post {
@@ -2821,9 +3125,13 @@ class MainActivity : AppCompatActivity() {
                             scrollDown()
                         }
                     },
-                    onTool = { name ->
-                        toolTrace.add(name)
-                        ui.post { statusText.text = getString(R.string.tool_working) + name }
+                    onTool = { name, result ->
+                        if (result == null) ui.post { statusText.text = getString(R.string.tool_working) + name }
+                        else {
+                            val summary = result.lineSequence().firstOrNull().orEmpty().take(240)
+                                .replace('<', '‹').replace('>', '›')
+                            toolTrace.add("$name — $summary")
+                        }
                     })
                 if (studyRequest && !cancelled.get()) {
                     assistantBuffer = StringBuilder(StudyTools.render(this, assistantBuffer.toString(), imagePaths.firstOrNull()))
@@ -2833,7 +3141,8 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 if (!cancelled.get()) error = e.message ?: e.javaClass.simpleName
             }
-            val answer = assistantBuffer.toString() + activitySummary(toolTrace, FileTools.endChanges())
+            val answer = assistantBuffer.toString() +
+                makeAttachmentNote(textPaths.size, attachmentText, remoteContext) + activitySummary(toolTrace, FileTools.endChanges())
             val deliveries = FileTools.takeDeliveries()
             WebTools.endInternetAccess()
             ui.post {

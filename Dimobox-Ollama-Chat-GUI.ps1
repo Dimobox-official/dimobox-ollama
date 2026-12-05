@@ -18,6 +18,7 @@ Add-Type -AssemblyName System.Numerics
 $studyToolsPath=Join-Path $PSScriptRoot "Dimobox-StudyTools.ps1"
 if(Test-Path -LiteralPath $studyToolsPath){. $studyToolsPath}
 . (Join-Path $PSScriptRoot 'Dimobox-ChatAttachments.ps1')
+Set-DimoboxChatIdentity
 if(-not ('DimoboxChatSessionItem' -as [type])){Add-Type -TypeDefinition @'
 public sealed class DimoboxChatSessionItem {
  public string Id { get; set; }
@@ -1528,7 +1529,7 @@ function Update-AttachedLabel {
  $footerGrid.ColumnStyles[1].Width=if($detachButton.Enabled){92}else{0}
  $bottomGrid.RowStyles[0].Height=if($detachButton.Enabled){24}else{6}
  while($attachmentPreview.Controls.Count){$attachmentPreview.Controls[0].Dispose()}
- foreach($imagePath in @(Get-AttachedImagePaths)){
+ foreach($imagePath in @(Get-AttachedImagePaths | Select-Object -First 8)){
   $thumb=Get-ChatThumbnail $imagePath 84 54
   if(!$thumb){continue}
   $preview=[System.Windows.Forms.PictureBox]::new()
@@ -1544,7 +1545,7 @@ function Update-AttachedLabel {
  if($script:Current){$script:Current.Attachments=@($script:Attached.ToArray());Save-CurrentSession}
 }
 function Add-Files([string[]]$Paths){
- foreach($p in $Paths){if((Test-Path -LiteralPath $p -PathType Leaf) -and -not $script:Attached.Contains($p)){if($script:Attached.Count -ge 100){$status.Text='За раз можно прикрепить до 100 файлов.';break};[void]$script:Attached.Add($p)}}
+ foreach($p in $Paths){if((Test-Path -LiteralPath $p -PathType Leaf) -and -not $script:Attached.Contains($p)){[void]$script:Attached.Add($p)}}
  Update-AttachedLabel
 }
 function Save-DesktopScreenshot {
@@ -1746,7 +1747,7 @@ function Get-ExternalBytes([string]$Url,[long]$MaximumBytes){
   $hostName=$uri.DnsSafeHost.ToLowerInvariant();if($hostName -in @('localhost','localhost.localdomain') -or $hostName.EndsWith('.local')){throw 'Локальные адреса заблокированы.'}
   try{$ipLiteral=$null;if([System.Net.IPAddress]::TryParse($hostName,[ref]$ipLiteral)){$addresses=@($ipLiteral)}else{$addresses=@([System.Net.Dns]::GetHostAddresses($hostName))}}catch{throw 'Не удалось проверить адрес сайта.'}
   foreach($ip in $addresses){if($ip.IsIPv4MappedToIPv6){$ip=$ip.MapToIPv4()};$bytes=$ip.GetAddressBytes();$blocked=$ip.IsLoopback -or $ip.IsIPv6LinkLocal -or $ip.IsIPv6SiteLocal -or $ip.IsIPv6Multicast;if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6){$blocked=$blocked -or (($bytes[0] -band 0xfe) -eq 0xfc)};if($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork){$blocked=$blocked -or $bytes[0] -eq 0 -or $bytes[0] -eq 10 -or $bytes[0] -eq 127 -or $bytes[0] -ge 224 -or ($bytes[0] -eq 169 -and $bytes[1] -eq 254) -or ($bytes[0] -eq 172 -and $bytes[1] -ge 16 -and $bytes[1] -le 31) -or ($bytes[0] -eq 192 -and $bytes[1] -eq 168) -or ($bytes[0] -eq 100 -and $bytes[1] -ge 64 -and $bytes[1] -le 127)};if($blocked){throw 'Локальные и частные IP-адреса заблокированы.'}}
-  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.42');$response=$null
+  $handler=New-Object System.Net.Http.HttpClientHandler;$handler.AllowAutoRedirect=$false;$client=New-Object System.Net.Http.HttpClient($handler);$client.Timeout=[TimeSpan]::FromSeconds(45);$request=New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get,$uri);$request.Headers.UserAgent.ParseAdd('DimoboxOllama/1.0.47');$response=$null
   try{$response=$client.SendAsync($request,[System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult();$code=[int]$response.StatusCode
    if($code -in @(301,302,303,307,308)){if($hop -ge 5 -or -not $response.Headers.Location){throw 'Слишком много перенаправлений.'};$next=$response.Headers.Location;if(-not $next.IsAbsoluteUri){$next=[Uri]::new($uri,$next)};$currentUrl=$next.AbsoluteUri;continue}
    $null=$response.EnsureSuccessStatusCode();if($response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -gt $MaximumBytes){throw 'Ответ сайта превышает установленный лимит размера.'}
@@ -2265,8 +2266,19 @@ function Send-Message {
  $userText=$inputBox.Text.Trim()
  if($userText -match '^/stop$'){if($script:AgentSteps -gt 0 -or $script:Busy){$script:AgentStop=$true;$script:AgentSteps=0;$status.Text=(L 'Автопилот остановлен пользователем.' 'Autopilot stopped by the user.');Add-TranscriptLine (L 'Автопилот' 'Autopilot') (L 'Остановлен командой /stop. Текущий ответ модели ещё завершится, но новых шагов не будет.' 'Stopped with /stop. The current model reply will still finish, but no further steps will run.')};$inputBox.Clear();return}
  if($script:Busy){return};if(-not $userText){return}
- if($userText -match '^/project-(files|read(?:\s+(.+)))$'){
-  $path=$Matches[2];$list=$Matches[1] -eq 'files'
+ $greeting=if(!$script:Attached.Count){Get-ChatGreeting $userText}
+ if($greeting){
+  Add-TranscriptLine 'Вы' $userText
+  Add-TranscriptLine 'Dimobox' $greeting
+  $script:Current.Messages=@($script:Current.Messages)+@(@{role='user';content=$userText},@{role='assistant';content=$greeting})
+  $inputBox.Clear()
+  Save-CurrentSession
+  return
+ }
+ $projectCommand=[regex]::Match($userText,'(?i)^/project-(files|read(?:\s+(.+)))$')
+ $listPrompt=!$script:Attached.Count -and (Test-ProjectListPrompt $userText)
+ if($projectCommand.Success -or $listPrompt){
+  $path=$projectCommand.Groups[2].Value;$list=$listPrompt -or $projectCommand.Groups[1].Value -eq 'files'
   $prefs=$null;try{$prefs=Get-Content -Raw -Encoding UTF8 -LiteralPath $script:SettingsPath | ConvertFrom-Json}catch{}
   $reply=Get-ProjectContext $script:Current.Workspace $userText $prefs -ListOnly:$list -ReadFile $path
   Add-TranscriptLine 'Вы' $userText
@@ -2337,8 +2349,14 @@ function Send-Message {
   }
  if($modelBox.SelectedItem){$script:Current.Model=[string]$modelBox.SelectedItem}
  if($pathLabel.Text -ne 'Проект не выбран'){$script:Current.Workspace=$pathLabel.Text}
- $content=$userText;$attachmentBudget=600000
- foreach($p in @($script:Attached)){if($attachmentBudget -le 0){$content+="`n`n[Остальные вложения пропущены: общий текстовый лимит запроса исчерпан.]";break};$fileBudget=[math]::Min(250000,$attachmentBudget);try{$excerpt=Read-FileExcerpt $p $fileBudget;$content+="`n`n$excerpt";$attachmentBudget-=$excerpt.Length}catch{$content+="`n[Не удалось прочитать $p]"}}
+ $content=$userText
+ $textPaths=@($script:Attached | Where-Object {[IO.Path]::GetExtension($_) -notin '.png','.jpg','.jpeg','.webp','.gif','.bmp'})
+ $context=[int]$ctxBox.SelectedItem
+ if($context -lt 512){$context=8192}
+ $budget=Get-ChatAttachmentBudget $context $userText.Length ($script:Attached.Count -gt $textPaths.Count)
+ $bundle=Get-ChatAttachmentText $textPaths $budget
+ $attachmentNote=New-ChatAttachmentNote $bundle $textPaths.Count $context
+ if($bundle.Text){$content+=[Environment]::NewLine*2+$bundle.Text}
  if($script:Attached.Count -eq 0){$content+="`n`n[К текущему сообщению пользователь не прикреплял файлы.]"}
  if($script:Current.Workspace -and (Test-Path -LiteralPath $script:Current.Workspace -PathType Container)){
   if($userText -match '(?i)проект|исходник|репозитори|файл|код|сборк|собери|скомпилируй|project|source|repository|code|\bbuild\b|\bfile\b|\.[a-z][a-z0-9]{0,8}\b'){
@@ -2348,7 +2366,7 @@ function Send-Message {
   }
  }
  if(-not $script:Current.Messages){$script:Current.Messages=@()}
- $script:Current.Messages=@($script:Current.Messages)+@(@{role='user';content=$userText;request_content=$content;image_paths=@(Get-AttachedImagePaths)})
+ $script:Current.Messages=@($script:Current.Messages)+@(@{role='user';content=$userText;request_content=$content;attachment_note=$attachmentNote;image_paths=@(Get-AttachedImagePaths)})
  if($script:Current.Title -eq 'Новый чат'){$script:Current.Title=if($userText.Length -gt 38){$userText.Substring(0,38)+'…'}else{$userText}};$activeChatLabel.Text=[string]$script:Current.Title
  $script:LastUserStart=$transcript.Items.Count;if($script:FirstUserStart -lt 0){$script:FirstUserStart=$script:LastUserStart};Add-TranscriptLine 'Вы' $userText @(Get-AttachedImagePaths);$script:Attached.Clear();Update-AttachedLabel;$inputBox.Clear();Save-CurrentSession;Refresh-Sessions
  $script:AgentSteps=0;$script:AgentStop=$false
@@ -2382,6 +2400,8 @@ $modelTimer.Add_Tick({
    $trace=for($i=0;$i -lt $toolsUsed.Count;$i++){('{0}. {1}' -f ($i+1),$toolsUsed[$i])}
    $answer+=[Environment]::NewLine+'<work_note>'+($trace -join [Environment]::NewLine)+'</work_note>'
   }
+  $latestUser=$script:Current.Messages | Where-Object role -eq 'user' | Select-Object -Last 1
+  if($latestUser.attachment_note){$answer+=[string]$latestUser.attachment_note}
   Add-TranscriptLine 'Dimobox' $answer;$settings=$null;try{$settings=Get-Content -Encoding UTF8 -LiteralPath $script:SettingsPath -Raw | ConvertFrom-Json}catch{}
  $script:PendingEdits=Get-FileEdits $answer;$applyButton.Enabled=([bool]$settings.AllowProjectEdit -and $script:PendingEdits.Count -gt 0 -and $script:Current.Workspace -and (Test-Path -LiteralPath $script:Current.Workspace -PathType Container))
  if($script:PendingEdits.Count -gt 0 -and -not $settings.AllowProjectEdit){$status.Text='Код подготовлен. Разрешите запись в менеджере, чтобы применить файл.'}

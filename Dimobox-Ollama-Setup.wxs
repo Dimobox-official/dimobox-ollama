@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="Dimobox Ollama Setup" Language="1049" Version="1.0.42" Manufacturer="Dimobox" UpgradeCode="1137BBE4-196E-49F5-B9D9-97C9F54EA3D8">
+  <Product Id="*" Name="Dimobox Ollama Setup" Language="1049" Version="1.0.47" Manufacturer="Dimobox" UpgradeCode="1137BBE4-196E-49F5-B9D9-97C9F54EA3D8">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" />
     <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия Dimobox Ollama Setup." />
     <MediaTemplate EmbedCab="yes" />
@@ -73,8 +73,12 @@
         <File Id="PdfPigBuffers" Source=".tools\pdfpig\System.Buffers.dll" />
         <File Id="PdfPigVectors" Source=".tools\pdfpig\System.Numerics.Vectors.dll" />
         <File Id="PdfPigUnsafe" Source=".tools\pdfpig\System.Runtime.CompilerServices.Unsafe.dll" />
-        <Shortcut Id="ManagerShortcut" Directory="ApplicationProgramsFolder" Name="Dimobox Ollama" Target="[SystemFolder]WindowsPowerShell\v1.0\powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File &quot;[#ChatGuiScript]&quot;" WorkingDirectory="INSTALLFOLDER" Icon="DimoboxIcon" IconIndex="0" />
-        <Shortcut Id="DesktopManagerLnk" Directory="DesktopFolder" Name="Dimobox Ollama" Target="[SystemFolder]WindowsPowerShell\v1.0\powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File &quot;[#ChatGuiScript]&quot;" WorkingDirectory="INSTALLFOLDER" Icon="DimoboxIcon" IconIndex="0" />
+        <Shortcut Id="ManagerShortcut" Directory="ApplicationProgramsFolder" Name="Dimobox Ollama" Target="[SystemFolder]WindowsPowerShell\v1.0\powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File &quot;[#ChatGuiScript]&quot;" WorkingDirectory="INSTALLFOLDER" Icon="DimoboxIcon" IconIndex="0">
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="Dimobox.Ollama.Chat" />
+        </Shortcut>
+        <Shortcut Id="DesktopManagerLnk" Directory="DesktopFolder" Name="Dimobox Ollama" Target="[SystemFolder]WindowsPowerShell\v1.0\powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File &quot;[#ChatGuiScript]&quot;" WorkingDirectory="INSTALLFOLDER" Icon="DimoboxIcon" IconIndex="0">
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="Dimobox.Ollama.Chat" />
+        </Shortcut>
         <RegistryValue Root="HKCU" Key="Software\Dimobox\OllamaSetup" Name="managerfiles" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>

@@ -508,23 +508,29 @@ object LocalModels {
     fun buildPrompt(messages: JSONArray, maxMessages: Int = 12, toolsEnabled: Boolean = false,
                     template: String = TEMPLATE_CHATML, withImage: Boolean = false,
                     instructions: String? = null, hasAttachments: Boolean = withImage,
-                    projectData: String = ""): String {
+                    projectData: String = "", attachments: String = "", currentUser: JSONObject? = null): String {
         val base = instructions ?: buildString {
             append(if (withImage) IMAGE_ASSISTANT else "You are Dimobox. Answer in the user’s language.")
             if (toolsEnabled) append("\n\n").append(OllamaApi.agentInstructions())
             if (!withImage) append(PluginTools.systemPromptAdditions())
         }
-        val system = if (hasAttachments) base else "$base\n\n${Attachments.NO_CURRENT_FILES}"
+        val system = when {
+            !withImage && template == TEMPLATE_SMOLVLM -> instructions ?: "Answer briefly in the user's language."
+            !hasAttachments || !withImage -> base + "\n\n" + Attachments.NO_CURRENT_FILES
+            else -> base
+        }
         var start = maxOf(0, messages.length() - maxMessages)
         // Начинаем с сообщения пользователя: иначе первый ход будет репликой ассистента.
         while (start < messages.length() - 1 && messages.getJSONObject(start).optString("role") !in
             listOf("user", "tool")) start++
         val items = (start until messages.length()).map { messages.getJSONObject(it) }.filterNot { it.optBoolean("local_only") }
             .map { message ->
-                if (projectData.isNotBlank() && message === messages.optJSONObject(messages.length() - 1) &&
-                    message.optString("role") == "user") {
-                    JSONObject(message.toString()).put("content",
-                        message.optString("content") + "\n\n[Selected project data]\n" + projectData)
+                val isLatestUser = message === messages.optJSONObject(messages.length() - 1)
+                if (message.optString("role") == "user" &&
+                    ((isLatestUser && projectData.isNotBlank()) || (message === currentUser && attachments.isNotEmpty()))) {
+                    val content = message.optString("content") + (if (message === currentUser) attachments else "") +
+                        (if (isLatestUser && projectData.isNotBlank()) "\n\n[Selected project data]\n" + projectData else "")
+                    JSONObject(message.toString()).put("content", content)
                 } else message
             }
         val sb = StringBuilder()
@@ -586,22 +592,24 @@ object LocalModels {
                 sb.append("<|assistant|>\n")
             }
             TEMPLATE_SMOLVLM -> {
-                // У SmolVLM нет системной роли: инструкции идут в первом сообщении User.
+                // SmolVLM uses a single start token followed by all turns.
+                sb.append("<|im_start|>")
                 var first = true
                 for (m in items) {
                     val role = m.optString("role")
                     val content = m.optString("content")
                     if (role == "assistant") {
-                        sb.append("<|im_start|>Assistant: ").append(content).append("<end_of_utterance>\n")
+                        sb.append("Assistant: ").append(content).append("<end_of_utterance>\n")
                     } else {
                         val body = if (role == "tool") "Результат инструмента:\n$content" else content
-                        val text = withMedia(body, withImage && m === items.last())
-                        sb.append("<|im_start|>User: ")
+                        val hasImage = withImage && m === items.last()
+                        sb.append(if (hasImage) "User:" else "User: ")
+                        if (hasImage) sb.append(MEDIA_MARKER).append('\n')
                         if (first) { sb.append(system).append("\n\n"); first = false }
-                        sb.append(text).append("<end_of_utterance>\n")
+                        sb.append(body).append("<end_of_utterance>\n")
                     }
                 }
-                sb.append("<|im_start|>Assistant:")
+                sb.append("Assistant:")
             }
             else -> {
                 sb.append("<|im_start|>system\n").append(system).append("<|im_end|>\n")

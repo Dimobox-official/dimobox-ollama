@@ -150,6 +150,23 @@
                         android:text="@string/chat_welcome"
                         android:textColor="@color/dimobox_text"
                         android:textSize="25sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center"
+                        android:text="@string/chat_welcome_examples"
+                        android:textColor="@color/dimobox_muted"
+                        android:textSize="14sp" />
+
+                    <LinearLayout
+                        android:id="@+id/welcomeActions"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical" />
                 </LinearLayout>
             </FrameLayout>
 
@@ -195,6 +212,19 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
+                        android:paddingHorizontal="5dp" />
+                </HorizontalScrollView>
+
+                <HorizontalScrollView
+                    android:id="@+id/commandHintScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/commandHintStrip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
                         android:paddingHorizontal="5dp" />
                 </HorizontalScrollView>
 

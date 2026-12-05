@@ -12,20 +12,26 @@ import java.io.FileOutputStream
 
 /** Вложения сообщений: фото (base64 для vision-моделей) и текстовые файлы. */
 object Attachments {
-    const val NO_CURRENT_FILES = "The latest user turn has no attachments. Files in earlier turns, project context, or tool results are not new attachments. Never claim a file was attached unless it is in the current turn."
+    const val NO_CURRENT_FILES = "This turn has no image attachment. Answer the message as text."
 
     private const val MAX_IMAGE_DIM = 1280
-    private const val MAX_TEXT = 1_000_000
 
     /** Копирует выбранный файл во внутреннюю папку; возвращает локальный путь. */
     fun importFile(context: Context, uri: Uri, displayName: String?): String {
         val dir = File(context.filesDir, "attachments").apply { mkdirs() }
         val safeName = (displayName ?: "file").replace(Regex("[^A-Za-z0-9А-Яа-я._-]"), "_")
-        val target = File(dir, "${System.currentTimeMillis()}-$safeName")
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(target).use { output -> input.copyTo(output) }
-        } ?: throw RuntimeException("Не удалось открыть файл")
-        return target.absolutePath
+        val folder = File(dir, java.util.UUID.randomUUID().toString()).apply { check(mkdir()) }
+        val target = File(folder, safeName.take(180).takeUnless { it.isBlank() || it == "." || it == ".." } ?: "file")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(target).use { output -> input.copyTo(output) }
+            } ?: throw java.io.IOException("Не удалось открыть файл")
+            return target.absolutePath
+        } catch (e: Exception) {
+            target.delete()
+            folder.delete()
+            throw e
+        }
     }
 
     fun displayName(context: Context, uri: Uri): String? {
@@ -62,25 +68,99 @@ object Attachments {
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
-    /** Текстовый файл → выдержка для подстановки в текст сообщения (потоково, без чтения целиком). */
-    fun textExcerpt(path: String): String {
-        val file = File(path)
-        val sb = StringBuilder()
-        file.bufferedReader().use { reader ->
-            val buf = CharArray(8192)
-            var total = 0
-            var n = reader.read(buf)
-            while (n >= 0 && total < MAX_TEXT) {
-                val take = minOf(n, MAX_TEXT - total)
-                sb.append(buf, 0, take)
-                total += take
-                n = reader.read(buf)
+    fun fileLabel(path: String): String = File(path).name.replace(Regex("""^\d{13}-"""), "")
+
+    private val binaryExtensions = setOf("exe", "dll", "msi", "so", "elf", "bin", "dex", "class", "gguf",
+        "pdf", "doc", "xls", "ppt", "docx", "xlsx", "pptx", "iso", "7z", "rar", "tar", "gz", "mp3", "mp4", "mkv")
+    private val zipExtensions = setOf("zip", "apk", "aab", "jar")
+    data class Excerpt(val text: String, val partial: Boolean)
+
+    fun excerpt(file: File, maxChars: Int): Excerpt {
+        if (!file.isFile) throw java.io.IOException("File unavailable")
+        if (maxChars <= 0) return Excerpt("", true)
+        val type = file.extension.lowercase()
+        val size = file.length()
+        val metadata = "[" + type.ifBlank { "file" } + ", " + size + " bytes]"
+        if (type in zipExtensions || type in binaryExtensions) {
+            val text = if (type in zipExtensions && size <= 128L * 1024 * 1024) {
+                try {
+                    java.util.zip.ZipFile(file).use { zip ->
+                        val entries = zip.entries().asSequence().take(24).joinToString("\n") {
+                            it.name.filterNot(Char::isISOControl).take(160)
+                        }
+                        metadata + " · " + zip.size() + " entries\n" + entries
+                    }
+                } catch (_: java.io.IOException) { metadata }
+            } else metadata
+            return Excerpt(text.take(maxChars), true)
+        }
+        var charset = Charsets.UTF_8
+        java.io.RandomAccessFile(file, "r").use { stream ->
+            val start = ByteArray(minOf(256L, size).toInt())
+            stream.readFully(start)
+            val utf16 = start.size >= 2 && ((start[0] == (-1).toByte() && start[1] == (-2).toByte()) ||
+                (start[0] == (-2).toByte() && start[1] == (-1).toByte()))
+            if (!utf16 && start.any { it == 0.toByte() }) return Excerpt(metadata.take(maxChars), true)
+            if (utf16) charset = Charsets.UTF_16
+            if (size > 2L * 1024 * 1024 && maxChars >= 260 && !utf16) {
+                val count = (maxChars - 122) / 3
+                val last = size - count
+                val offsets = listOf(0L, last / 2, last)
+                val result = offsets.joinToString("\n") { offset ->
+                    stream.seek(offset)
+                    val block = ByteArray(count)
+                    stream.readFully(block)
+                    "[Byte $offset]\n" + block.toString(Charsets.UTF_8).trimStart('\uFEFF', '\uFFFD')
+                }
+                return Excerpt(result.take(maxChars), true)
             }
         }
-        val note = if (file.length() > MAX_TEXT)
-            "\n[Файл ${file.length() / 1048576} МБ — показан первый 1 МБ текста, модель видит только его]" else ""
-        return "\n\n--- ${file.name} ---\n$sb$note"
+        return file.bufferedReader(charset).use { reader ->
+            val buffer = CharArray(maxChars)
+            var offset = 0
+            while (offset < buffer.size) {
+                val count = reader.read(buffer, offset, buffer.size - offset)
+                if (count < 1) break
+                offset += count
+            }
+            Excerpt(String(buffer, 0, offset).trimStart('\uFEFF'), reader.read() != -1)
+        }
     }
+
+    data class TextBundle(val text: String, val partial: Int, val unreadable: Int)
+
+    fun textBundle(paths: List<String>, budget: Int): TextBundle {
+        if (paths.isEmpty()) return TextBundle("", 0, 0)
+        val limit = (budget / paths.size - 40).coerceIn(0, 24_000)
+        var clipped = 0
+        var inaccessible = 0
+        val content = buildString {
+            append("\n\n[Attachment excerpts. Only analyse the supplied text.]\n")
+            for ((index, path) in paths.withIndex()) {
+                if (length + 40 >= budget) {
+                    clipped += paths.size - index
+                    break
+                }
+                val name = fileLabel(path)
+                append("\n[").append(name.take(48)).append("]\n")
+                try {
+                    val sample = excerpt(File(path), minOf(limit, (budget - length - 20).coerceAtLeast(0)))
+                    append(sample.text)
+                    if (sample.partial) {
+                        append("\n[Excerpt only]\n")
+                        clipped++
+                    }
+                } catch (_: java.io.IOException) {
+                    append("[Unreadable]\n")
+                    inaccessible++
+                }
+            }
+        }
+        return TextBundle(content, clipped, inaccessible)
+    }
+
+    fun textBudget(context: Int, questionLength: Int, withImage: Boolean): Int =
+        (context * (if (withImage) 1 else 2) - questionLength - 640).coerceIn(600, 48_000)
 
     /** Собирает сообщение user для /api/chat с картинками из message-JSON. */
     fun toApiMessage(message: JSONObject): JSONObject {

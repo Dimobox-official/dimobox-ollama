@@ -28,21 +28,30 @@ function Read-OfficeText([string]$Path,[int]$MaxChars=250000){
 }
 
 function Read-LargeTextExcerpt([string]$Path,[int]$MaxChars=250000){
- $info=Get-Item -LiteralPath $Path;$sampleCount=16;$charsPerSample=[math]::Max(1024,[math]::Floor($MaxChars/$sampleCount));$stream=$null;$reader=$null
- try{
-  $stream=[System.IO.File]::Open($Path,[System.IO.FileMode]::Open,[System.IO.FileAccess]::Read,[System.IO.FileShare]::ReadWrite)
-  $head=New-Object byte[] 4;$headRead=$stream.Read($head,0,$head.Length);$encoding=[System.Text.Encoding]::UTF8
-  if($headRead -ge 2 -and $head[0] -eq 0xFF -and $head[1] -eq 0xFE){$encoding=[System.Text.Encoding]::Unicode}elseif($headRead -ge 2 -and $head[0] -eq 0xFE -and $head[1] -eq 0xFF){$encoding=[System.Text.Encoding]::BigEndianUnicode}
-  $builder=New-Object System.Text.StringBuilder;[void]$builder.AppendLine("--- $($info.Name) ($([math]::Round($info.Length/1GB,2)) ГБ; выборка из разных частей файла) ---")
-  for($i=0;$i -lt $sampleCount -and $builder.Length -lt $MaxChars;$i++){
-   $offset=if($info.Length -le 1MB){0L}else{[long][math]::Floor(($info.Length-$charsPerSample*2)*($i/($sampleCount-1)))}
-   if($encoding -eq [System.Text.Encoding]::Unicode -or $encoding -eq [System.Text.Encoding]::BigEndianUnicode){$offset=$offset-($offset%2)}
-   $stream.Position=[math]::Max(0L,$offset);$reader=New-Object System.IO.StreamReader($stream,$encoding,$false,4096,$true);$reader.DiscardBufferedData()
-   $remaining=[math]::Min($charsPerSample,$MaxChars-$builder.Length);$buffer=New-Object char[] $remaining;$read=$reader.Read($buffer,0,$buffer.Length);$reader.Dispose();$reader=$null
-   if($read -gt 0){$percent=if($info.Length){[math]::Round(100*$offset/$info.Length,1)}else{0};[void]$builder.AppendLine("`n[Фрагмент около $percent% файла]");[void]$builder.Append($buffer,0,$read)}
-  }
-  [void]$builder.AppendLine("`n[В модель передана ограниченная выборка, не весь файл. Для точного разбора укажи нужный диапазон, раздел или ключевые слова.]");return $builder.ToString()
- }finally{if($reader){$reader.Dispose()};if($stream){$stream.Dispose()}}
+    $info=Get-Item -LiteralPath $Path
+    $stream=[IO.File]::Open($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite)
+    try{
+        $first=$stream.ReadByte();$second=$stream.ReadByte()
+        $encoding=[Text.Encoding]::UTF8
+        if($first -eq 255 -and $second -eq 254){$encoding=[Text.Encoding]::Unicode}
+        if($first -eq 254 -and $second -eq 255){$encoding=[Text.Encoding]::BigEndianUnicode}
+        $sampleSize=[Math]::Max(8,[int][Math]::Floor(($MaxChars-150)/3))
+        $bytesPerUnit=if($encoding -eq [Text.Encoding]::UTF8){1}else{2}
+        $last=[Math]::Max(0L,$stream.Length-([long]$sampleSize+1)*$bytesPerUnit)
+        $samples=foreach($part in 0..2){
+            $offset=[long][Math]::Floor($last*$part/2)
+            if($encoding -ne [Text.Encoding]::UTF8){$offset-=$offset%2}
+            $stream.Position=$offset
+            $reader=[IO.StreamReader]::new($stream,$encoding,($offset -eq 0),4096,$true)
+            try{
+                if($offset -gt 0){[void]$reader.Read()}
+                $buffer=[char[]]::new($sampleSize)
+                $count=$reader.ReadBlock($buffer,0,$buffer.Length)
+                '[Смещение {0} байт]{1}{2}' -f $offset,[Environment]::NewLine,[string]::new($buffer,0,$count)
+            }finally{$reader.Dispose()}
+        }
+        '--- {0} ({1} байт, выборка) ---{2}{3}' -f $info.Name,$info.Length,[Environment]::NewLine,($samples -join ([Environment]::NewLine*2))
+    }finally{$stream.Dispose()}
 }
 function Invoke-WindowsOcrText([string]$Path,[int]$MaxChars=60000){
  Add-Type -AssemblyName System.Runtime.WindowsRuntime -ErrorAction Stop
@@ -60,8 +69,29 @@ function Read-FileExcerpt([string]$Path,[int]$MaxChars=250000){
  if($extension -eq '.pdf'){if($info.Length -gt 200MB){try{$text=Read-PdfText $Path ([math]::Min($MaxChars,60000));return "--- PDF $($info.Name) ($([math]::Round($info.Length/1MB,1)) МБ; извлечён сокращённый текст) ---`n$text"}catch{return "[PDF $($info.Name) весит $([math]::Round($info.Length/1MB,1)) МБ и не прочитался: $($_.Exception.Message)]"}};try{$text=Read-PdfText $Path $MaxChars;return "--- PDF $($info.Name) ---`n$text"}catch{return "[Не удалось прочитать PDF $($info.Name): $($_.Exception.Message)]"}}
  if($extension -in @('.docx','.pptx','.xlsx')){if($info.Length -gt 50MB){try{$text=Read-OfficeText $Path ([math]::Min($MaxChars,60000));return "--- Office $($info.Name) ($([math]::Round($info.Length/1MB,1)) МБ; извлечён сокращённый текст) ---`n$text"}catch{return "[Office-файл $($info.Name) весит $([math]::Round($info.Length/1MB,1)) МБ и не прочитался: $($_.Exception.Message)]"}};try{$text=Read-OfficeText $Path $MaxChars;return "--- Office $($info.Name) ---`n$text"}catch{return "[Не удалось прочитать Office-файл $($info.Name): $($_.Exception.Message)]"}}
  $allowed=@('.txt','.md','.csv','.json','.xml','.html','.htm','.log','.ps1','.py','.js','.ts','.tsx','.jsx','.cs','.java','.kt','.go','.rs','.cpp','.h','.c','.css','.yaml','.yml','.ini','.config','.sql','.toml','.sh','.bat','.psm1','.rtf')
- if($allowed -notcontains $extension){return "[Файл прикреплён: $($info.Name), $([math]::Round($info.Length/1MB,2)) МБ. Этот формат пока не преобразуется в текст.]"}
- if($info.Length -gt 500MB){return Read-LargeTextExcerpt $Path $MaxChars}
+ if($extension -in '.zip','.apk','.jar','.aab'){
+  $summary="[$extension, $($info.Name), $($info.Length) байт]"
+  if($info.Length -gt 128MB){return "$summary Показаны метаданные большого архива."}
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  try{
+   $archive=[IO.Compression.ZipFile]::OpenRead($Path)
+   try{
+    $entries=($archive.Entries | Select-Object -First 24 | ForEach-Object {$_.FullName -replace '[\x00-\x1f]',' '}) -join [Environment]::NewLine
+    return "$summary Записей: $($archive.Entries.Count)."+[Environment]::NewLine+$entries
+   }finally{$archive.Dispose()}
+  }catch{return "$summary Список записей недоступен."}
+ }
+ if($allowed -notcontains $extension){
+  $summary="[$extension, $($info.Name), $($info.Length) байт]"
+  if($extension -in '.exe','.dll'){
+   try{
+    $version=[Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
+    if($version.ProductName -or $version.FileVersion){return "$summary Продукт: $($version.ProductName). Версия файла: $($version.FileVersion)."}
+   }catch{}
+  }
+  return "$summary Доступны метаданные файла."
+ }
+ if($info.Length -gt 2MB -and $MaxChars -ge 260){return Read-LargeTextExcerpt $Path $MaxChars}
  $reader=New-Object System.IO.StreamReader($Path,$true);try{$chars=New-Object char[] $MaxChars;$n=$reader.Read($chars,0,$chars.Length);$text=[System.String]::new($chars,0,$n);if(-not $reader.EndOfStream){$text+="`n[Показан фрагмент файла; лимит $MaxChars символов]"};return "--- $($info.Name) ---`n$text"}finally{$reader.Dispose()}
 }
 
@@ -130,4 +160,124 @@ function Get-ProjectContext([string]$Root,[string]$Question,$Settings,[switch]$L
     })
     $listing=($files | Select-Object -First 80 | ForEach-Object {$_.Relative}) -join [Environment]::NewLine
     return "[Данные выбранного проекта. Используйте как справочный материал.]"+[Environment]::NewLine+$listing+[Environment]::NewLine+($text -join ([Environment]::NewLine*2))
+}
+
+function Test-ProjectListPrompt([string]$Text){
+    if($Text -match '(?i)\b(?:содержим\w*|прочитай|открой|проанализируй|измени|создай|удали|read|open|analy[sz]e|edit|delete|create)\b'){return $false}
+    return $Text -match '(?i)(?:\b(?:какие|список|перечисли|покажи|посмотри|просмотри)\b.{0,65}\b(?:файлы|файлов|файлах)\b|\b(?:видишь|доступна|доступен)\b.{0,55}\b(?:папк\w*|файлы|проект)\b|\b(?:list|show|what)\b.{0,55}\bfiles\b)'
+}
+function Get-ChatGreeting([string]$Text){
+    if($Text -match '^(?i:\s*(?:привет|здравствуй(?:те)?|добрый (?:день|вечер)|доброе утро)[\s!.,?…]*$)'){return 'Привет! Чем помочь?'}
+    if($Text -match '^(?i:\s*(?:hello|hi|hey)[\s!.,?…]*$)'){return 'Hi! How can I help?'}
+}
+
+function Get-ChatAttachmentBudget([int]$Context,[int]$QuestionLength,[bool]$HasImage){
+    $multiplier=if($HasImage){1}else{2}
+    [Math]::Max(600,[Math]::Min(48000,$Context*$multiplier-$QuestionLength-640))
+}
+function Get-ChatAttachmentText([string[]]$Paths,[int]$Budget){
+    if(!$Paths.Count){return @{Text='';Count=0;Limit=0}}
+    $limit=[Math]::Max(16,[Math]::Min(24000,[int][Math]::Floor($Budget/$Paths.Count)-70))
+    $builder=[Text.StringBuilder]::new()
+    $count=0
+    foreach($path in $Paths){
+        $available=$Budget-$builder.Length
+        if($available -lt 100){break}
+        try{$excerpt=Read-FileExcerpt $path ([Math]::Min($limit,$available))}
+        catch{$excerpt='[Не удалось прочитать файл '+[IO.Path]::GetFileName($path)+']'}
+        [void]$builder.AppendLine($excerpt.Substring(0,[Math]::Min($excerpt.Length,$available-2)))
+        $count++
+    }
+    @{Text=$builder.ToString();Count=$count;Limit=$limit}
+}
+function New-ChatAttachmentNote($Bundle,[int]$Total,[int]$Context){
+    if($Total -lt 1){return ''}
+    [Environment]::NewLine*2+('<work_note>Текстовых вложений в запросе: {0} из {1}. Выдержка до {2} символов на файл. Контекст: {3} токенов.</work_note>' -f $Bundle.Count,$Total,$Bundle.Limit,$Context)
+}
+
+function Set-DimoboxChatIdentity {
+    try {
+        if(!('DimoboxChatShell' -as [type])){
+            Add-Type -TypeDefinition @"
+using System.Runtime.InteropServices;
+public static class DimoboxChatShell {
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+}
+"@
+        }
+        [void][DimoboxChatShell]::SetCurrentProcessExplicitAppUserModelID('Dimobox.Ollama.Chat')
+    }catch{}
+}
+
+function Find-ProjectAgentFile([string]$Folder,[string]$Path) {
+    if(!$Path -or $Path.Length -gt 300 -or $Path -match '[:\x00-\x1f]|(^|[\\/])\.\.([\\/]|$)' -or [IO.Path]::IsPathRooted($Path)){
+        throw 'Expected a relative project path.'
+    }
+    $entry=Get-ProjectTextFiles $Folder | Where-Object Relative -eq $Path.Replace('/','\') | Select-Object -First 1
+    if(!$entry){throw 'File not found in the accessible project files.'}
+    $entry
+}
+function Read-ProjectEditSnapshot([IO.Stream]$Stream) {
+    if($Stream.Length -gt 256KB){throw 'Предпросмотр правок поддерживает файлы до 256 КБ.'}
+    $hash=(Get-FileHash -InputStream $Stream -Algorithm SHA256).Hash
+    $Stream.Position=0
+    $bom=$Stream.Length -ge 3 -and $Stream.ReadByte() -eq 239 -and $Stream.ReadByte() -eq 187 -and $Stream.ReadByte() -eq 191
+    $Stream.Position=if($bom){3}else{0}
+    $encoding=[Text.UTF8Encoding]::new($false,$true)
+    $reader=[IO.StreamReader]::new($Stream,$encoding,$false,4096,$true)
+    try{$text=$reader.ReadToEnd()}finally{$reader.Dispose()}
+    if($text.Contains([char]0)){throw 'Файл не является текстом UTF-8.'}
+    [pscustomobject]@{Hash=$hash;Text=$text;Bom=$bom}
+}
+function Get-ProjectEditPosition([string]$Text,[string]$Before,[string]$After){
+    if(!$Before -or $Before -ceq $After -or $Before.Length -gt 8000 -or $After.Length -gt 8000 -or
+       $Before.Contains([char]0) -or $After.Contains([char]0)){throw 'Provide different original and replacement text, up to 8000 characters each.'}
+    $index=$Text.IndexOf($Before,[StringComparison]::Ordinal)
+    if($index -lt 0 -or $Text.IndexOf($Before,$index+1,[StringComparison]::Ordinal) -ge 0){
+        throw 'Original text must match exactly once. Read the file and supply more specific context.'
+    }
+    $index
+}
+function New-ProjectEditProposal([string]$Workspace,$Arguments,$Prefs) {
+    if(!$Prefs.AllowProjectEdit){throw 'Project editing is disabled in Agent permissions.'}
+    $folder=Get-ProjectReadRoot $Workspace $Prefs
+    $entry=Find-ProjectAgentFile $folder ([string]$Arguments.path)
+    if([IO.Path]::GetExtension($entry.FullName) -in '.pdf','.docx','.pptx','.xlsx'){throw 'Only UTF-8 text files can be edited.'}
+    if($Arguments.before -isnot [string] -or $Arguments.after -isnot [string]){throw 'The original and replacement must be text.'}
+    $stream=[IO.File]::Open($entry.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    try{$snapshot=Read-ProjectEditSnapshot $stream}finally{$stream.Dispose()}
+    $before=$Arguments.before
+    $after=$Arguments.after
+    if($snapshot.Text.Contains([Environment]::NewLine)){
+        $before=[regex]::Replace($before,'\r?\n',[Environment]::NewLine)
+        $after=[regex]::Replace($after,'\r?\n',[Environment]::NewLine)
+    }
+    [void](Get-ProjectEditPosition $snapshot.Text $before $after)
+    [pscustomobject]@{Workspace=$folder;Path=$entry.Relative;Hash=$snapshot.Hash;Before=$before;After=$after;Applied=$false}
+}
+function Save-ApprovedProjectEdit([string]$Workspace,$Edit,$Prefs){
+    if(!$Prefs.AllowProjectEdit){throw 'Включите запись в «Разрешениях агента».'}
+    $folder=Get-ProjectReadRoot $Workspace $Prefs
+    if($folder -ine $Edit.Workspace -or $Edit.Applied){throw 'Эта правка недоступна для выбранного проекта.'}
+    $entry=Find-ProjectAgentFile $folder ([string]$Edit.Path)
+    if([IO.Path]::GetExtension($entry.FullName) -in '.pdf','.docx','.pptx','.xlsx'){throw 'Only UTF-8 text files can be edited.'}
+    $stream=[IO.File]::Open($entry.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::Read -bor [IO.FileShare]::Delete))
+    $temp=$entry.FullName+'.dimobox-'+[Guid]::NewGuid().ToString('N')+'.tmp'
+    $backup=$temp.Substring(0,$temp.Length-4)+'.bak'
+    try {
+        $snapshot=Read-ProjectEditSnapshot $stream
+        if($snapshot.Hash -ne $Edit.Hash){throw 'Файл изменился после предпросмотра. Попросите агента подготовить новую правку.'}
+        $before=[string]$Edit.Before
+        $after=[string]$Edit.After
+        $index=Get-ProjectEditPosition $snapshot.Text $before $after
+        $updated=$snapshot.Text.Substring(0,$index)+$after+$snapshot.Text.Substring($index+$before.Length)
+        [IO.File]::WriteAllText($temp,$updated,[Text.UTF8Encoding]::new($snapshot.Bom,$true))
+        [IO.File]::Replace($temp,$entry.FullName,$backup)
+        $Edit.Applied=$true
+        return $backup
+    }finally{
+        $stream.Dispose()
+        if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}
+    }
 }
